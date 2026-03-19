@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { ChevronDown } from 'lucide-react'
 
-export default function DashboardTopbar() {
+export default function Sidebar() {
   return (
     <header
       className="flex shrink-0 items-center justify-between border-b bg-white px-4 py-3 sm:px-6"

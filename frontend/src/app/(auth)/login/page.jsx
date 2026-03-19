@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { useRouter } from "next/navigation";
-import { useAuthActions } from "@/store/authStore";
-import { Loader2, Mail, MessageCircle, AlertCircle } from "lucide-react";
+import { useAuth, useAuthActions } from "@/store/authStore";
+import { Loader2, AlertCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,8 +20,27 @@ import {
 
 export default function LoginPage() {
   const router = useRouter();
-  const { signIn } = useAuthActions();
+  const { signIn, initializeAuth } = useAuthActions();
+  const { isAuthenticated, loading } = useAuth();
   const [genericError, setGenericError] = useState("");
+
+  useEffect(() => {
+    let cleanup = () => {};
+
+    const setupAuth = async () => {
+      cleanup = (await initializeAuth()) || (() => {});
+    };
+
+    setupAuth();
+
+    return () => cleanup();
+  }, [initializeAuth]);
+
+  useEffect(() => {
+    if (!loading && isAuthenticated) {
+      router.replace("/dashboard");
+    }
+  }, [isAuthenticated, loading, router]);
 
   const {
     register,
@@ -39,40 +58,35 @@ export default function LoginPage() {
     }
   };
 
+  if (loading || isAuthenticated) {
+    return null;
+  }
+
   return (
-    <Card className="border-[#1E1E2D] bg-[#0A0A12] shadow-2xl backdrop-blur-sm">
-      <CardHeader className="space-y-1 pb-6 text-center sm:text-left">
-        <CardTitle className="text-2xl text-white">Welcome Back</CardTitle>
-        <CardDescription className="text-[#9496A1]">
-          Sign in to your Bharat Biz-Agent account
+    <Card className="rounded-[28px] border border-[#d8dcec] bg-[#f7f8fc] shadow-[0_20px_50px_rgba(41,52,84,0.08)]">
+      <CardHeader className="space-y-1 pb-4 text-left sm:px-8 sm:pt-8">
+        <CardTitle className="text-[38px] font-bold tracking-[-0.02em] text-[#2b344d]">
+          Welcome Back
+        </CardTitle>
+        <CardDescription className="text-[15px] text-[#8189a3]">
+          Continue your journey to fluent English
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-6">
-        {/* Toggle / Tabs (Visual only since WA is disabled per request, or we just show Email generic) */}
-        <div className="grid grid-cols-2 gap-4">
-          {/* Visual "disabled" state for WA as user requested no WA auth */}
-          <div className="flex items-center justify-center gap-2 rounded-xl border border-[#2D2D3A] bg-[#0E0E16] py-2.5 text-sm font-medium text-gray-500 cursor-not-allowed opacity-50">
-            <MessageCircle className="h-4 w-4" />
-            WhatsApp
-          </div>
-
-          <div className="flex items-center justify-center gap-2 rounded-xl bg-[#7047EB]/10 border border-[#7047EB]/50 py-2.5 text-sm font-medium text-[#A888FF]">
-            <Mail className="h-4 w-4" />
-            Email
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit(onSubmit)} className="grid gap-4">
-          <div className="grid gap-2">
-            <Label htmlFor="email">Email Address</Label>
+      <CardContent className="grid gap-5 sm:px-8 sm:pb-8">
+        <form onSubmit={handleSubmit(onSubmit)} className="grid gap-5">
+          <div className="grid gap-2.5">
+            <Label htmlFor="email" className="text-sm font-semibold text-[#616a84]">
+              Email Address
+            </Label>
             <Input
               id="email"
-              placeholder="you@example.com"
+              placeholder="name@company.com"
               type="email"
               autoCapitalize="none"
               autoComplete="email"
               autoCorrect="off"
               disabled={isSubmitting}
+              className="h-12 rounded-xl border border-[#e6e9f5] bg-[#eceff8] text-[#2b344d] placeholder:text-[#9ca3bb]"
               {...register("email", {
                 required: "Email is required",
                 pattern: {
@@ -86,12 +100,17 @@ export default function LoginPage() {
             )}
           </div>
 
-          <div className="grid gap-2">
+          <div className="grid gap-2.5">
             <div className="flex items-center justify-between">
-              <Label htmlFor="password">Password</Label>
+              <Label
+                htmlFor="password"
+                className="text-sm font-semibold text-[#616a84]"
+              >
+                Password
+              </Label>
               <Link
                 href="/auth/reset-password"
-                className="text-xs text-[#7047EB] hover:text-[#A888FF] hover:underline"
+                className="text-xs font-semibold text-[#4f49e6] hover:text-[#655fec]"
               >
                 Forgot password?
               </Link>
@@ -101,6 +120,7 @@ export default function LoginPage() {
               placeholder="••••••••"
               type="password"
               disabled={isSubmitting}
+              className="h-12 rounded-xl border border-[#e6e9f5] bg-[#eceff8] text-[#2b344d] placeholder:text-[#9ca3bb]"
               {...register("password", { required: "Password is required" })}
             />
             {errors.password && (
@@ -109,7 +129,7 @@ export default function LoginPage() {
           </div>
 
           {genericError && (
-            <div className="flex items-center gap-2 rounded-lg bg-red-500/10 p-3 text-sm text-red-400">
+            <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600">
               <AlertCircle className="h-4 w-4" />
               {genericError}
             </div>
@@ -118,7 +138,7 @@ export default function LoginPage() {
           <Button
             type="submit"
             disabled={isSubmitting}
-            className="w-full h-11 text-base shadow-[0_0_20px_rgba(112,71,235,0.2)]"
+            className="h-12 w-full rounded-xl bg-[#4f49e6] text-base font-semibold text-white shadow-[0_10px_22px_rgba(79,73,230,0.35)] hover:bg-[#4640db]"
           >
             {isSubmitting ? (
               <>
@@ -126,30 +146,25 @@ export default function LoginPage() {
                 Signing In...
               </>
             ) : (
-              "Sign In"
+              "Login"
             )}
           </Button>
         </form>
 
-        <div className="relative">
-          <div className="absolute inset-0 flex items-center">
-            <span className="w-full border-t border-[#2D2D3A]" />
-          </div>
-          <div className="relative flex justify-center text-xs uppercase">
-            <span className="bg-[#0A0A12] px-2 text-muted-foreground">
-              New user?
-            </span>
-          </div>
+        <div className="text-center text-sm text-[#7f88a3]">
+          Don't have an account?{" "}
+          <Link href="/signup" className="font-semibold text-[#4f49e6] hover:text-[#655fec]">
+            Sign up
+          </Link>
         </div>
 
-        <Link href="/signup">
-          <Button
-            variant="secondary"
-            className="w-full h-11 border-[#2D2D3A] bg-transparent hover:bg-[#1A1A24]"
-          >
-            Create Account
-          </Button>
-        </Link>
+        <div className="text-center text-[11px] text-[#9aa1b8]">
+          <div className="inline-flex items-center gap-4">
+            <span>Privacy Policy</span>
+            <span>Terms of Service</span>
+            <span>Support</span>
+          </div>
+        </div>
       </CardContent>
     </Card>
   );

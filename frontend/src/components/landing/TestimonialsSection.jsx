@@ -29,7 +29,7 @@ const testimonials = [
 
 export default function TestimonialsSection() {
   return (
-    <section id="testimonials" className="landing-soft-section px-6 py-24 md:py-28">
+    <section id="testimonials" className="landing-soft-section py-24 md:px-6 md:py-28">
       <div className="landing-shell">
         <div className="mb-14 text-center">
           <h2 className="font-display text-[44px] font-extrabold tracking-[-0.03em] text-[#1f2a44] md:text-[52px]">

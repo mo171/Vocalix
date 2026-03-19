@@ -36,8 +36,8 @@ const plans = [
 
 export default function PricingSection() {
   return (
-    <section id="pricing" className="landing-soft-section px-6 py-24 md:py-28">
-      <div className="landing-shell">
+    <section id="pricing" className="landing-soft-section py-24 md:px-6 md:py-28">
+      <div className="landing-shell max-md:w-[calc(100%-32px)]">
         <div className="mb-14 text-center">
           <h2 className="font-display text-[44px] font-extrabold tracking-[-0.03em] text-[#1f2a44] md:text-[52px]">
             Simple, Affordable Pricing
@@ -48,7 +48,7 @@ export default function PricingSection() {
           {plans.map((plan) => (
             <div
               key={plan.name}
-              className={`relative flex flex-col gap-8 rounded-[42px] p-10 transition-shadow
+              className={`relative flex flex-col gap-7 rounded-[34px] p-7 transition-shadow md:gap-8 md:rounded-[42px] md:p-10
                 ${plan.highlight
                   ? 'bg-white shadow-[inset_0_0_0_4px_#4d44e8]'
                   : 'bg-[#e3e8fa] border border-[#d8def3]'
@@ -63,9 +63,9 @@ export default function PricingSection() {
               )}
 
               <div>
-                <p className="mb-4 font-display text-[36px] font-bold text-[#1f2a44] md:text-[34px]">{plan.name}</p>
+                <p className="mb-4 font-display text-[32px] font-bold leading-tight text-[#1f2a44] md:text-[34px]">{plan.name}</p>
                 <div className="flex items-end gap-2">
-                  <span className="font-display text-[70px] font-extrabold leading-none tracking-[-0.03em] text-[#1f2a44] md:text-[56px]">{plan.price}</span>
+                  <span className="font-display text-[58px] font-extrabold leading-none tracking-[-0.03em] text-[#1f2a44] md:text-[56px]">{plan.price}</span>
                   <span className="pb-2 text-[16px] text-[#4f5f82]">{plan.period}</span>
                 </div>
               </div>

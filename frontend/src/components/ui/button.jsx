@@ -10,6 +10,14 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground [a]:hover:bg-primary/80",
+        landingPrimary:
+          "text-white border-0 bg-[linear-gradient(90deg,#4d44e8_0%,#473fdf_100%)] shadow-[0_10px_22px_rgba(74,64,224,0.24)] hover:opacity-95",
+        landingLight:
+          "border border-[#d8dff4] bg-[#e7ecfb] text-[#1f2a44] hover:bg-[#dfe6fa]",
+        landingOutline:
+          "border border-white/24 bg-white/6 text-white hover:bg-white/12",
+        landingWhite:
+          "border border-transparent bg-white text-[#463fdc] hover:bg-white/90",
         outline:
           "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
         secondary:
@@ -23,6 +31,10 @@ const buttonVariants = cva(
       size: {
         default:
           "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
+        landing:
+          "h-12 gap-2 rounded-[12px] px-7 text-[15px] font-semibold leading-none has-data-[icon=inline-end]:pr-6 has-data-[icon=inline-start]:pl-6",
+        "landing-sm":
+          "h-11 gap-2 rounded-[11px] px-6 text-[17px] font-semibold leading-none has-data-[icon=inline-end]:pr-5 has-data-[icon=inline-start]:pl-5",
         xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
         sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
         lg: "h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3",

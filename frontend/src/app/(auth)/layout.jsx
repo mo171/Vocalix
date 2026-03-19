@@ -1,32 +1,17 @@
-import Link from "next/link";
-import { MessageSquare } from "lucide-react";
+import AuthSidebar from "@/components/auth/AuthSidebar";
 
 export default function AuthLayout({ children }) {
   return (
-    <div className="min-h-screen w-full flex flex-col items-center justify-center p-4 relative overflow-hidden bg-[#030014]">
-      {/* Background Effects */}
-      
+    <div className="min-h-screen bg-[#eef0f9] p-2 md:p-4">
+      <div className="mx-auto flex min-h-[calc(100vh-1rem)] max-w-[1480px] overflow-hidden rounded-[10px] bg-[#eef0f9] md:min-h-[calc(100vh-2rem)] md:rounded-[12px]">
+        <AuthSidebar />
 
-      {/* Header / Logo */}
-      <div className="relative z-10 mb-8">
-        <Link href="/" className="flex items-center gap-3 group">
-          <div className="bg-[#7047EB] p-2.5 rounded-xl shadow-[0_0_20px_rgba(112,71,235,0.4)]">
-            <MessageSquare className="w-6 h-6 text-white fill-white" />
+        <main className="relative flex flex-1 items-center justify-center px-4 py-10 sm:px-8 lg:px-14">
+          <div className="w-full max-w-[500px]">{children}</div>
+          <div className="pointer-events-none absolute bottom-8 left-0 right-0 hidden justify-center text-[11px] text-[#8c93ad] md:flex lg:hidden">
+            © 2024 Fluency AI. The Digital Tutor.
           </div>
-          <span className="text-xl font-bold tracking-tight text-white">
-             Vocalyx
-          </span>
-        </Link>
-      </div>
-
-      {/* Auth Card Content */}
-      <div className="relative z-10 w-full max-w-[440px]">{children}</div>
-
-      {/* Footer Links */}
-      <div className="relative z-10 mt-8 text-center">
-        <p className="text-xs text-gray-500">
-           Gain Your Confidence
-        </p>
+        </main>
       </div>
     </div>
   );

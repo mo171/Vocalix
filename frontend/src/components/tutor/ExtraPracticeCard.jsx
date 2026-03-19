@@ -33,7 +33,7 @@ export default function ExtraPracticeCard() {
       </div>
 
       {/* CTA */}
-      <Link href="/chat">
+      <Link href="/tutor/session">
         <button
           className="w-full rounded-xl py-3 text-sm font-bold transition-all duration-200 hover:-translate-y-px hover:opacity-90 active:scale-95"
           style={{

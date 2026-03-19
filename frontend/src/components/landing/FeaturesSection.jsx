@@ -39,18 +39,16 @@ export default function FeaturesSection() {
   }
 
   return (
-    <section id="features" className="landing-soft-section px-6 py-24 md:py-28">
-      <div className="landing-shell overflow-hidden">
-        <div className="mb-10 flex flex-wrap items-end justify-between gap-6">
-          <div className="max-w-[720px]">
-            <h2 className="mb-4 font-display text-[44px] font-extrabold leading-[1.08] tracking-[-0.03em] text-[#1f2a44] md:text-[52px]">
-              Powerful Features Designed for Real Fluency
-            </h2>
-            <p className="max-w-[610px] text-[17px] leading-[1.55] text-[#4f5f82] md:text-[18px]">
-              We don't just teach you words; we teach you how to use them with confidence in real-world scenarios.
-            </p>
-          </div>
-          <div className="flex gap-3 pb-1">
+    <section id="features" className="landing-soft-section py-24 md:px-6 md:py-28">
+      <div className="landing-shell max-md:w-[calc(100%-32px)] overflow-hidden">
+        <div className="mb-10 flex flex-wrap items-end justify-center gap-6 md:justify-between">
+          <div className="mb-14 text-center">
+          <h2 className="font-display text-[44px] font-extrabold tracking-[-0.03em] text-[#1f2a44] md:text-[52px]">
+            Features
+          </h2>
+          <div className="landing-kicker-line mt-4" />
+        </div>
+          <div className="hidden gap-3 pb-1 md:flex">
             <button
               onClick={() => scroll(-1)}
               className="flex h-[52px] w-[52px] items-center justify-center rounded-full border border-[#cad3ef] bg-transparent transition-colors hover:bg-[#e8edff]"
@@ -70,13 +68,13 @@ export default function FeaturesSection() {
 
         <div
           ref={scrollRef}
-          className="flex gap-6 overflow-x-auto pb-3 snap-x snap-mandatory scrollbar-hide"
+          className="grid grid-cols-1 gap-6 md:flex md:overflow-x-auto md:pb-3 md:snap-x md:snap-mandatory md:scrollbar-hide"
           style={{ scrollbarWidth: 'none' }}
         >
           {features.map((f, i) => (
             <div
               key={f.title}
-              className={`min-h-[358px] min-w-[330px] snap-start rounded-[28px] p-8 shadow-[0_2px_12px_rgba(31,42,68,0.03)] ${
+              className={`min-h-[320px] w-full rounded-[28px] p-6 shadow-[0_2px_12px_rgba(31,42,68,0.03)] md:min-h-[358px] md:min-w-[330px] md:w-auto md:snap-start md:p-8 ${
                 i % 2 === 0 ? 'bg-[#dfe6fb]' : 'bg-white'
               }`}
             >
@@ -84,7 +82,7 @@ export default function FeaturesSection() {
                 {f.icon}
               </div>
               <div className="pt-6">
-                <h3 className="mb-4 font-display text-[35px] font-semibold text-[#1f2a44] md:text-[34px]">{f.title}</h3>
+                <h3 className="mb-4 font-display text-[30px] font-semibold leading-tight text-[#1f2a44] md:text-[34px]">{f.title}</h3>
                 <p className="text-[16px] leading-[1.6] text-[#4f5f82] md:text-[17px]">{f.desc}</p>
               </div>
             </div>

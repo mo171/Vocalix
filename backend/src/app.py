@@ -1,21 +1,15 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+import inngest.fast_api
 
 from src.routes import (
-    auth,
-    onboarding,
-    sessions,
-    turns,
-    workbench,
-    reports,
-    tasks,
-    dashboard,
-    payments,
-    vapi_webhook,
-    profile,
+    auth, onboarding, sessions, turns, workbench,
+    reports, tasks, dashboard, payments, vapi_webhook, profile,
 )
 from src.lib.supabase import init_supabase
+from src.lib.inngest import inngest_client
+from src.inngest_functions import post_session_pipeline, xp_award_pipeline
 from src.lib.logger import get_logger
 
 logger = get_logger(__name__)
@@ -23,12 +17,10 @@ logger = get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # ── Startup ──
     logger.info("Starting Vocalyx backend")
     init_supabase()
     logger.info("All connections established")
     yield
-    # ── Shutdown ──
     logger.info("Vocalyx backend shut down cleanly")
 
 
@@ -39,17 +31,35 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# ── CORS ──
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "https://vocalyx.ai",
-    ],
+    allow_origins=["http://localhost:3000", "https://vocalyx.ai"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+# ── Inngest ──
+inngest.fast_api.serve(
+    app,
+    inngest_client,
+    [post_session_pipeline, xp_award_pipeline],
+)
+
 # ── Routers ──
-app.include_router(auth.router,
+app.include_router(auth.router,         prefix="/auth",       tags=["Auth"])
+app.include_router(onboarding.router,   prefix="/onboarding", tags=["Onboarding"])
+app.include_router(sessions.router,     prefix="/sessions",   tags=["Sessions"])
+app.include_router(turns.router,        prefix="/turns",      tags=["Turns"])
+app.include_router(workbench.router,    prefix="/workbench",  tags=["Workbench"])
+app.include_router(reports.router,      prefix="/reports",    tags=["Reports"])
+app.include_router(tasks.router,        prefix="/tasks",      tags=["Tasks"])
+app.include_router(dashboard.router,    prefix="/dashboard",  tags=["Dashboard"])
+app.include_router(payments.router,     prefix="/payments",   tags=["Payments"])
+app.include_router(vapi_webhook.router, prefix="/vapi",       tags=["VAPI"])
+app.include_router(profile.router,      prefix="/profile",    tags=["Profile"])
+
+
+@app.get("/ping", tags=["Health"])
+async def ping():
+    return {"status": "ok", "service": "vocalyx-api"}

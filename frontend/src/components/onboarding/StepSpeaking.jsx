@@ -6,16 +6,19 @@ export default function StepSpeaking({ onRecorded }) {
   const [status, setStatus] = useState('idle') // idle | recording | stopped
   const mediaRef = useRef(null)
   const chunksRef = useRef([])
+  const startedAtRef = useRef(null)
 
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const mr = new MediaRecorder(stream)
       chunksRef.current = []
+      startedAtRef.current = Date.now()
       mr.ondataavailable = (e) => chunksRef.current.push(e.data)
       mr.onstop = () => {
         const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
-        onRecorded(blob)
+        const durationMs = startedAtRef.current ? Date.now() - startedAtRef.current : 0
+        onRecorded(blob, durationMs)
       }
       mr.start()
       mediaRef.current = mr
@@ -32,7 +35,7 @@ export default function StepSpeaking({ onRecorded }) {
 
   const reRecord = () => {
     setStatus('idle')
-    onRecorded(null)
+    onRecorded(null, 0)
   }
 
   return (

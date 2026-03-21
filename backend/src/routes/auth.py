@@ -24,47 +24,32 @@ class AuthSyncResponse(BaseModel):
 
 @router.post("/sync", response_model=AuthSyncResponse)
 async def sync_user(payload: AuthSyncRequest):
-    """
-    Called by frontend immediately after Supabase login/signup.
-
-    Actions:
-    1. Upsert user row (safe on re-login)
-    2. Create speech_profile if first time
-    3. Return current state for frontend routing decisions
-       (onboarding_completed drives frontend redirect logic)
-    """
     db = get_service_client()
-
     try:
-        # 1. Upsert user
+        # Upsert user
         db.table("users").upsert(
             {
-                "id": payload.user_id,
-                "email": payload.email,
+                "id":        payload.user_id,
+                "email":     payload.email,
                 "full_name": payload.full_name,
                 "avatar_url": payload.avatar_url,
             },
             on_conflict="id",
         ).execute()
 
-        # 2. Create speech_profile only if missing
+        # Create speech_profile if missing
         existing = (
             db.table("speech_profiles")
             .select("id")
             .eq("user_id", payload.user_id)
-            .maybe_single()
-            .execute()
+            .execute()          # ← use execute() not maybe_single()
         )
         if not existing.data:
             db.table("speech_profiles").insert(
                 {"user_id": payload.user_id}
             ).execute()
-            logger.info(
-                "Speech profile created",
-                extra={"user_id": payload.user_id},
-            )
 
-        # 3. Fetch current user state
+        # Fetch user — use execute() not single()
         result = (
             db.table("users")
             .select(
@@ -72,10 +57,14 @@ async def sync_user(payload: AuthSyncRequest):
                 "proficiency_level, subscription_status"
             )
             .eq("id", payload.user_id)
-            .single()
             .execute()
         )
-        data = result.data
+
+        # Guard against empty result
+        if not result.data:
+            raise HTTPException(status_code=404, detail="User not found after upsert")
+
+        data = result.data[0]   # ← take first row
 
         logger.info("User synced", extra={"user_id": payload.user_id})
 
@@ -87,6 +76,8 @@ async def sync_user(payload: AuthSyncRequest):
             subscription_status=data["subscription_status"],
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(
             "Auth sync failed",

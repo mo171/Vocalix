@@ -2,6 +2,10 @@
 
 import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { supabase } from '@/lib/supabase'
+import { useWorkbench } from '@/hooks/useWorkbench'
+import { useAuth } from '@/store/authStore'
+import { AnalyzingLoader, ButtonLoader } from '@/components/shared/Loaders'
 
 const tasks = [
   {
@@ -38,13 +42,19 @@ const tasks = [
 
 export default function WorkbenchPage() {
   const router = useRouter()
+  const { user } = useAuth()
+  const { analyzeRecording, isAnalyzing } = useWorkbench()
   const [selected, setSelected] = useState(null)
   const [recording, setRecording] = useState(false)
   const [recorded, setRecorded] = useState(false)
+  const [recordingBlob, setRecordingBlob] = useState(null)
+  const [recordingDurationMs, setRecordingDurationMs] = useState(0)
+  const [submitError, setSubmitError] = useState('')
   const [countdown, setCountdown] = useState(3)
   const [counting, setCounting] = useState(false)
   const mediaRef = useRef(null)
   const chunksRef = useRef([])
+  const startedAtRef = useRef(null)
   
 
   const startCountdown = () => {
@@ -68,8 +78,14 @@ export default function WorkbenchPage() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const mr = new MediaRecorder(stream)
       chunksRef.current = []
+      startedAtRef.current = Date.now()
       mr.ondataavailable = (e) => chunksRef.current.push(e.data)
-      mr.onstop = () => setRecorded(true)
+      mr.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
+        setRecordingBlob(blob)
+        setRecordingDurationMs(startedAtRef.current ? Date.now() - startedAtRef.current : 0)
+        setRecorded(true)
+      }
       mr.start()
       mediaRef.current = mr
       setRecording(true)
@@ -81,8 +97,38 @@ export default function WorkbenchPage() {
     setRecording(false)
   }
 
-  const submitRecording = () => {
-    router.push(`/workbench/task/result?taskId=${selected}`)
+  const submitRecording = async () => {
+    if (!selected || !recordingBlob || !user?.id) return
+
+    try {
+      setSubmitError('')
+
+      const filePath = `${user.id}/workbench/${crypto.randomUUID()}.webm`
+      const upload = await supabase.storage
+        .from('audio-recordings')
+        .upload(filePath, recordingBlob, { contentType: 'audio/webm', upsert: false })
+
+      if (upload.error) throw upload.error
+
+      const signed = await supabase.storage
+        .from('audio-recordings')
+        .createSignedUrl(filePath, 60 * 60)
+
+      if (signed.error || !signed.data?.signedUrl) {
+        throw signed.error || new Error('Unable to generate signed URL')
+      }
+
+      const selectedTask = tasks.find((t) => t.id === selected)
+      const result = await analyzeRecording({
+        target_sentence: selectedTask?.sentence,
+        audio_url: signed.data.signedUrl,
+        duration_ms: Math.max(1, Math.round(recordingDurationMs)),
+      })
+
+      router.push(`/workbench/task/result/${result.recording_id}`)
+    } catch (error) {
+      setSubmitError(error.message || 'Failed to analyze recording')
+    }
   }
 
   return (
@@ -202,8 +248,18 @@ export default function WorkbenchPage() {
               </div>
             )}
 
+            {submitError ? (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+                {submitError}
+              </div>
+            ) : null}
+
+            {isAnalyzing ? (
+              <AnalyzingLoader />
+            ) : null}
+
             {/* Controls */}
-            {!counting && (
+            {!counting && !isAnalyzing && (
               <div className="flex items-center gap-3 flex-wrap">
                 {!recording && !recorded && (
                   <button
@@ -256,6 +312,7 @@ export default function WorkbenchPage() {
                       className="text-sm font-bold text-white px-6 py-3 rounded-xl transition-all hover:opacity-90 active:scale-95 flex items-center gap-2"
                       style={{ background: '#4a40e0', borderRadius: '10px' }}
                     >
+                      {isAnalyzing ? <ButtonLoader /> : null}
                       Analyze Now
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="white">
                         <path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z" />

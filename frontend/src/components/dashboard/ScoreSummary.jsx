@@ -1,11 +1,11 @@
-const scores = [
-  { label: 'VOCABULARY', score: 82, total: 100, color: '#4a40e0' },
-  { label: 'GRAMMAR RANGE', score: 74, total: 100, color: '#4a40e0' },
-  { label: 'COHERENCE', score: 91, total: 100, color: '#4a40e0' },
-  { label: 'LISTENING', score: 88, total: 100, color: '#4a40e0' },
-]
+export default function ScoreSummary({ profile = {} }) {
+  const scores = [
+    { label: 'PRONUNCIATION', score: Math.round(profile.avg_pronunciation || 0), total: 100, color: '#4a40e0' },
+    { label: 'FLUENCY', score: Math.round(profile.avg_fluency || 0), total: 100, color: '#4a40e0' },
+    { label: 'GRAMMAR', score: Math.round(profile.avg_grammar || 0), total: 100, color: '#4a40e0' },
+    { label: 'VOCABULARY', score: Math.round(profile.avg_vocabulary || 0), total: 100, color: '#4a40e0' },
+  ]
 
-export default function ScoreSummary() {
   return (
     <div
       className="flex flex-col gap-4 rounded-2xl p-5 transition-transform duration-200 hover:-translate-y-0.5"

@@ -20,6 +20,7 @@ import SessionControls from './SessionControls'
  *  userSpeaking  bool     whether user audio is active
  */
 export default function VoiceSession({
+  sessionId = null,
   agentName = 'Aria (AI Tutor)',
   agentImage = null,
   sessionTitle = 'English Tutor Session',
@@ -52,7 +53,7 @@ export default function VoiceSession({
     >
       {/* ── Top bar ── */}
       <SessionTopbar
-        title={sessionTitle}
+        title={sessionId ? `${sessionTitle} • ${sessionId}` : sessionTitle}
         elapsed={formatTime(elapsed)}
         accentColor={accentColor}
       />
@@ -78,7 +79,7 @@ export default function VoiceSession({
       </div>
 
       {/* ── Transcript pill ── */}
-      <div className="flex min-h-[56px] items-center justify-center px-3 py-1 sm:px-4">
+      <div className="flex min-h-14 items-center justify-center px-3 py-1 sm:px-4">
         {transcript && <TranscriptPill transcript={transcript} />}
       </div>
 

@@ -1,13 +1,24 @@
 import Link from 'next/link'
 
-const steps = [
-  { label: 'Pronunciation\nBasics', done: true, current: false },
-  { label: 'Fluency\nImprovement', done: false, current: true },
-  { label: 'Confidence\nBuilding', done: false, current: false },
-  { label: 'Advanced\nSpeaking', done: false, current: false },
-]
+function buildSteps(totalSessions) {
+  const index = Math.min(3, Math.floor((totalSessions || 0) / 3))
+  const labels = [
+    'Pronunciation\nBasics',
+    'Fluency\nImprovement',
+    'Confidence\nBuilding',
+    'Advanced\nSpeaking',
+  ]
 
-export default function LearningJourney() {
+  return labels.map((label, i) => ({
+    label,
+    done: i < index,
+    current: i === index,
+  }))
+}
+
+export default function LearningJourney({ totalSessions = 0 }) {
+  const steps = buildSteps(totalSessions)
+
   return (
     <div
       className="rounded-2xl p-5 transition-transform duration-200 hover:-translate-y-0.5 md:p-6"
@@ -23,7 +34,7 @@ export default function LearningJourney() {
       </div>
 
       <div className="relative overflow-x-auto pb-1">
-        <div className="relative flex min-w-[520px] items-start justify-between pr-2 md:min-w-0 md:pr-0">
+        <div className="relative flex min-w-130 items-start justify-between pr-2 md:min-w-0 md:pr-0">
         {/* Connecting line */}
         <div
           className="absolute top-5 left-0 right-0 h-0.5"

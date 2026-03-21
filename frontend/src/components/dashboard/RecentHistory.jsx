@@ -1,23 +1,36 @@
-const history = [
-  {
+function formatSession(session) {
+  const dateLabel = session?.started_at
+    ? new Date(session.started_at).toLocaleDateString()
+    : 'Recent session'
+  const fluency = Math.round(session?.avg_fluency || 0)
+  const pronunciation = Math.round(session?.avg_pronunciation || 0)
+
+  return {
+    id: session?.id,
     icon: '✅',
     iconBg: '#d3f4e8',
-    title: 'IELTS Intro Session',
-    subtitle: 'Oct 25 • Band Score: 7.5',
+    title: (session?.type || 'Tutor').toUpperCase() + ' Session',
+    subtitle: `${dateLabel} • Fluency ${fluency}% • Pronunciation ${pronunciation}%`,
     action: 'Review',
     actionColor: '#4a40e0',
-  },
-  {
-    icon: '😊',
-    iconBg: '#fef3c7',
-    title: 'Vocabulary Drill',
-    subtitle: 'Oct 22 • AI Analysis Pending',
-    action: 'View',
-    actionColor: '#4a40e0',
-  },
-]
+  }
+}
 
-export default function RecentHistory() {
+export default function RecentHistory({ sessions = [], onViewSession }) {
+  const history = sessions.length
+    ? sessions.map(formatSession)
+    : [
+        {
+          id: null,
+          icon: '😊',
+          iconBg: '#fef3c7',
+          title: 'No Recent Session',
+          subtitle: 'Complete a tutor session to view history here.',
+          action: 'View',
+          actionColor: '#4a40e0',
+        },
+      ]
+
   return (
     <div className="flex flex-col gap-3">
       <h3
@@ -49,7 +62,12 @@ export default function RecentHistory() {
                 <p className="text-xs" style={{ color: '#a6adc1' }}>{h.subtitle}</p>
               </div>
             </div>
-            <button className="text-xs font-bold hover:underline" style={{ color: h.actionColor }}>
+            <button
+              onClick={() => h.id && onViewSession?.(h.id)}
+              className="text-xs font-bold hover:underline disabled:opacity-50"
+              style={{ color: h.actionColor }}
+              disabled={!h.id}
+            >
               {h.action}
             </button>
           </div>

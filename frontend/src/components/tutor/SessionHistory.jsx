@@ -1,36 +1,21 @@
 import Link from 'next/link'
 
-const sessions = [
-  {
-    date: 'Oct 24, 2023',
-    duration: '12 min session',
+function mapSession(session) {
+  return {
+    id: session.id,
+    date: session.started_at ? new Date(session.started_at).toLocaleDateString() : 'Recent Session',
+    duration: `${Math.max(1, Math.round((session.duration_seconds || 0) / 60))} min session`,
     durationColor: '#4a40e0',
     durationBg: '#e8e7ff',
-    topic: 'Business Fluency Module',
-    pronunciation: 72,
-    fluency: 65,
-  },
-  {
-    date: 'Oct 17, 2023',
-    duration: '15 min session',
-    durationColor: '#983772',
-    durationBg: '#fde8f4',
-    topic: 'Casual Opening Phrases',
-    pronunciation: 68,
-    fluency: 59,
-  },
-  {
-    date: 'Oct 10, 2023',
-    duration: '10 min session',
-    durationColor: '#545b6d',
-    durationBg: '#edf0ff',
-    topic: 'Institutional Vocabulary',
-    pronunciation: 61,
-    fluency: 52,
-  },
-]
+    topic: (session.type || 'tutor').toUpperCase() + ' Practice',
+    pronunciation: Math.round(session.avg_pronunciation || 0),
+    fluency: Math.round(session.avg_fluency || 0),
+  }
+}
 
-export default function SessionHistory() {
+export default function SessionHistory({ sessions = [], onViewReport }) {
+  const rows = sessions.length ? sessions.map(mapSession) : []
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
@@ -50,7 +35,14 @@ export default function SessionHistory() {
       </div>
 
       <div className="flex flex-col gap-3">
-        {sessions.map((s, i) => (
+        {rows.length === 0 ? (
+          <div
+            className="rounded-xl p-4 text-sm"
+            style={{ background: '#ffffff', boxShadow: '0 1px 8px 0 rgba(74,64,224,0.05)', color: '#545b6d' }}
+          >
+            No session history yet. Complete your first tutor session to unlock report history.
+          </div>
+        ) : rows.map((s, i) => (
           <div
             key={i}
             className="flex flex-col gap-3 rounded-xl p-3.5 transition-transform duration-200 hover:-translate-y-0.5 sm:flex-row sm:items-center"
@@ -98,6 +90,7 @@ export default function SessionHistory() {
 
             {/* View Report */}
             <button
+              onClick={() => onViewReport?.(s.id)}
               className="w-full shrink-0 rounded-lg px-3 py-2 text-xs font-bold transition-all duration-200 hover:-translate-y-px hover:opacity-80 sm:w-auto"
               style={{ background: '#edf0ff', color: '#4a40e0' }}
             >

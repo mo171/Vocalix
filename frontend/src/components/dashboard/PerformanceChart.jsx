@@ -10,15 +10,17 @@ import {
   CartesianGrid,
 } from 'recharts'
 
-const data = [
-  { day: 'MON', fluency: 55, pronunciation: 48 },
-  { day: 'TUE', fluency: 60, pronunciation: 52 },
-  { day: 'WED', fluency: 52, pronunciation: 58 },
-  { day: 'THU', fluency: 68, pronunciation: 62 },
-  { day: 'FRI', fluency: 74, pronunciation: 65 },
-  { day: 'SAT', fluency: 70, pronunciation: 72 },
-  { day: 'SUN', fluency: 78, pronunciation: 70 },
-]
+function defaultData() {
+  return [
+    { day: 'MON', fluency: 0, pronunciation: 0 },
+    { day: 'TUE', fluency: 0, pronunciation: 0 },
+    { day: 'WED', fluency: 0, pronunciation: 0 },
+    { day: 'THU', fluency: 0, pronunciation: 0 },
+    { day: 'FRI', fluency: 0, pronunciation: 0 },
+    { day: 'SAT', fluency: 0, pronunciation: 0 },
+    { day: 'SUN', fluency: 0, pronunciation: 0 },
+  ]
+}
 
 const CustomTooltip = ({ active, payload, label }) => {
   if (!active || !payload?.length) return null
@@ -41,7 +43,17 @@ const CustomTooltip = ({ active, payload, label }) => {
   )
 }
 
-export default function PerformanceChart() {
+export default function PerformanceChart({ weeklyPerformance = [] }) {
+  const data = weeklyPerformance.length
+    ? weeklyPerformance.map((row) => ({
+        day: row.started_at
+          ? new Date(row.started_at).toLocaleDateString(undefined, { weekday: 'short' }).toUpperCase()
+          : 'DAY',
+        fluency: Math.round(row.avg_fluency || 0),
+        pronunciation: Math.round(row.avg_pronunciation || 0),
+      }))
+    : defaultData()
+
   return (
     <div
       className="rounded-2xl p-5 transition-transform duration-200 hover:-translate-y-0.5"

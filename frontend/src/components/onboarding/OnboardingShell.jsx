@@ -2,11 +2,12 @@
 
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, Save } from 'lucide-react'
+import { ButtonLoader } from '@/components/shared/Loaders'
 
 const stepLabels = ['Speaking Proficiency', '66% Complete', '100% Complete']
 const nextLabels = ['NEXT: GRAMMAR TEST', 'NEXT: LISTENING TEST', 'FINISH ASSESSMENT']
 
-export default function OnboardingShell({ step, totalSteps, onBack, onNext, children }) {
+export default function OnboardingShell({ step, totalSteps, onBack, onNext, children, nextDisabled = false, nextLoading = false }) {
   const progress = (step / totalSteps) * 100
   const nextMobileLabels = ['GRAMMAR', 'LISTENING', 'FINISH']
 
@@ -62,20 +63,22 @@ export default function OnboardingShell({ step, totalSteps, onBack, onNext, chil
           Back
         </button>
 
-        <button className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.1em] md:gap-2 md:text-sm md:normal-case md:tracking-normal" style={{ color: '#545b6d' }}>
-          <Save size={14} className="md:h-[15px] md:w-[15px]" />
+        <button className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-widest md:gap-2 md:text-sm md:normal-case md:tracking-normal" style={{ color: '#545b6d' }}>
+          <Save size={14} className="md:h-3.75 md:w-3.75" />
           <span className="hidden md:inline">Save Progress</span>
           <span className="md:hidden">Save</span>
         </button>
 
         <button
           onClick={onNext}
+          disabled={nextDisabled || nextLoading}
           className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-white transition-all hover:opacity-90 active:scale-95 md:gap-2 md:px-6 md:py-2.5 md:text-sm md:normal-case md:tracking-normal"
           style={{ background: '#4a40e0', borderRadius: '10px' }}
         >
+          {nextLoading && <ButtonLoader />}
           <span className="hidden md:inline">{nextLabels[step - 1]}</span>
           <span className="md:hidden">{nextMobileLabels[step - 1]}</span>
-          <ArrowRight size={14} className="md:h-[15px] md:w-[15px]" />
+          <ArrowRight size={14} className="md:h-3.75 md:w-3.75" />
         </button>
       </footer>
     </div>

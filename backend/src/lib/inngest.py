@@ -6,7 +6,7 @@ logger = get_logger(__name__)
 
 inngest_client = Inngest(
     app_id="vocalyx-backend",
-    api_key=os.environ.get("INNGEST_EVENT_KEY", ""),
+    event_key=os.environ.get("INNGEST_EVENT_KEY", ""),
     is_production=os.environ.get("ENV", "development") == "production",
 )
 

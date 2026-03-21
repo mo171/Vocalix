@@ -12,8 +12,10 @@ def init_supabase() -> None:
     global _service_client, _anon_client
 
     url = os.environ["SUPABASE_URL"]
-    service_key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+    service_key = os.environ["SUPABASE_SERVICE_ROLE_KEY"] 
     anon_key = os.environ["SUPABASE_ANON_KEY"]
+    if not url or not service_key or not anon_key:
+        raise ValueError("Supabase credentials are not set in environment variables.")
 
     _service_client = create_client(url, service_key)
     _anon_client = create_client(url, anon_key)

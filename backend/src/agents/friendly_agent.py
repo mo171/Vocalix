@@ -120,4 +120,118 @@ async def node_generate_response(state: FriendlyState) -> FriendlyState:
         assistant_text = response.content.strip()
 
         # Add AI response to history
-        messages.
+        messages.append(AIMessage(content=assistant_text))
+
+        # Persist AI turn
+        db = get_service_client()
+        db.table("session_turns").insert({
+            "session_id":  state["session_id"],
+            "speaker":     "ai",
+            "turn_index":  state["current_turn_index"] + 1,
+            "text":        assistant_text,
+        }).execute()
+
+        await log_agent_action(
+            agent_name="friendly_agent",
+            action="generate_response",
+            input_data={
+                "turn_index": state["current_turn_index"],
+                "transcript": state["current_user_transcript"][:100],
+            },
+            output_data={"response_length": len(assistant_text)},
+            session_id=state["session_id"],
+        )
+
+        return {
+            **state,
+            "messages":           messages,
+            "assistant_response": assistant_text,
+        }
+
+    except Exception as e:
+        logger.error(
+            "Friendly response generation failed",
+            extra={"error": str(e)},
+        )
+        return {
+            **state,
+            "assistant_response": "That sounds interesting! Tell me more about that.",
+            "error": str(e),
+        }
+
+
+# ── Build graph ──
+
+def build_friendly_graph() -> StateGraph:
+    graph = StateGraph(FriendlyState)
+
+    graph.add_node("retrieve_rag",       node_retrieve_rag)
+    graph.add_node("persist_turn",       node_persist_turn)
+    graph.add_node("generate_response",  node_generate_response)
+
+    graph.set_entry_point("retrieve_rag")
+    graph.add_edge("retrieve_rag",      "persist_turn")
+    graph.add_edge("persist_turn",      "generate_response")
+    graph.add_edge("generate_response", END)
+
+    return graph.compile()
+
+
+_friendly_graph = build_friendly_graph()
+
+
+# ── Public entry point ──
+
+async def run_friendly_turn(
+    session_id: str,
+    user_id: str,
+    user_transcript: str,
+    turn_index: int,
+    message_history: list[dict],
+) -> dict:
+    """
+    Process a single user turn through the friendly bot pipeline.
+    Called by VAPI webhook handler for every final user utterance
+    when session_type == 'friendly'.
+
+    Returns:
+    {
+        "assistant_response": str,
+        "messages": list[dict]   (updated history)
+    }
+    """
+    # Reconstruct LangChain messages from history
+    messages: list[BaseMessage] = []
+    for m in message_history:
+        if m["role"] == "user":
+            messages.append(HumanMessage(content=m["content"]))
+        elif m["role"] == "assistant":
+            messages.append(AIMessage(content=m["content"]))
+
+    messages.append(HumanMessage(content=user_transcript))
+
+    initial: FriendlyState = {
+        "session_id":              session_id,
+        "user_id":                 user_id,
+        "messages":                messages,
+        "current_user_transcript": user_transcript,
+        "current_turn_index":      turn_index,
+        "rag_context":             "",
+        "assistant_response":      "",
+        "error":                   None,
+    }
+
+    final = await _friendly_graph.ainvoke(initial)
+
+    # Serialize messages back to dicts
+    serialized: list[dict] = []
+    for m in final["messages"]:
+        if isinstance(m, HumanMessage):
+            serialized.append({"role": "user",      "content": m.content})
+        elif isinstance(m, AIMessage):
+            serialized.append({"role": "assistant", "content": m.content})
+
+    return {
+        "assistant_response": final["assistant_response"],
+        "messages":           serialized,
+    }

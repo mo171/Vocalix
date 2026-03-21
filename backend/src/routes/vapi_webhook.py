@@ -9,28 +9,34 @@ logger = get_logger(__name__)
 router = APIRouter()
 
 
-def _verify_vapi_signature(payload: bytes, signature: str | None) -> bool:
-    """
-    Verify VAPI webhook signature using HMAC-SHA256.
-    Prevents spoofed webhook calls.
-    """
-    secret = os.environ.get("VAPI_WEBHOOK_SECRET", "")
-    if not secret or not signature:
-        # In dev mode without secret configured — allow through
+def _verify_vapi_signature(payload: bytes, secret: str | None) -> bool:
+    expected = os.environ.get("VAPI_WEBHOOK_SECRET", "")
+
+    # Dev mode — skip if no secret configured
+    if not expected:
         return os.environ.get("ENV", "development") == "development"
 
-    expected = hmac.new(
-        secret.encode(),
-        payload,
-        hashlib.sha256,
-    ).hexdigest()
-    return hmac.compare_digest(expected, signature)
+    # Simple string match (VAPI sends header value directly)
+    if secret == expected:
+        return True
 
+    # Fallback HMAC check
+    try:
+        mac = hmac.new(
+            expected.encode(),
+            payload,
+            hashlib.sha256,
+        ).hexdigest()
+        return hmac.compare_digest(mac, secret or "")
+    except Exception:
+        return False
 
+    
+    
 @router.post("/webhook")
 async def vapi_webhook(
     request: Request,
-    x_vapi_signature: str | None = Header(default=None),
+    x_vapi_secret: str | None = Header(default=None),
 ):
     """
     Central VAPI webhook endpoint.
@@ -44,7 +50,7 @@ async def vapi_webhook(
     """
     raw_body = await request.body()
 
-    if not _verify_vapi_signature(raw_body, x_vapi_signature):
+    if not _verify_vapi_signature(raw_body, x_vapi_secret):
         logger.warning("VAPI signature verification failed")
         raise HTTPException(status_code=401, detail="Invalid signature")
 

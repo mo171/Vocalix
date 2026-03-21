@@ -25,7 +25,7 @@ def get_llm(
 
 def get_llm_json(
     temperature: float = 0.1,
-    model: str = "gpt-4o",
+    model: str = "gpt-4o-mini",
     max_tokens: int = 2000,
 ) -> ChatOpenAI:
     """

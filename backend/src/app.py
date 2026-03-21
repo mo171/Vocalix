@@ -1,18 +1,24 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import inngest.fast_api
+from dotenv import load_dotenv
 
 from src.routes import (
     auth, onboarding, sessions, turns, workbench,
-    reports, tasks, dashboard, payments, vapi_webhook, profile,
+    reports, tasks, dashboard, vapi_webhook, profile,
+    # payments,
 )
 from src.lib.supabase import init_supabase
 from src.lib.inngest import inngest_client
-from src.inngest_functions import post_session_pipeline, xp_award_pipeline
+from src.inngest_funtion import post_session_pipeline, xp_award_pipeline
 from src.lib.logger import get_logger
 
 logger = get_logger(__name__)
+
+# Ensure backend-local env vars are loaded for dev and uvicorn reload workers.
+load_dotenv(Path(__file__).resolve().parent.parent / ".env.local")
 
 
 @asynccontextmanager
@@ -55,7 +61,7 @@ app.include_router(workbench.router,    prefix="/workbench",  tags=["Workbench"]
 app.include_router(reports.router,      prefix="/reports",    tags=["Reports"])
 app.include_router(tasks.router,        prefix="/tasks",      tags=["Tasks"])
 app.include_router(dashboard.router,    prefix="/dashboard",  tags=["Dashboard"])
-app.include_router(payments.router,     prefix="/payments",   tags=["Payments"])
+# app.include_router(payments.router,     prefix="/payments",   tags=["Payments"])
 app.include_router(vapi_webhook.router, prefix="/vapi",       tags=["VAPI"])
 app.include_router(profile.router,      prefix="/profile",    tags=["Profile"])
 

@@ -1,3 +1,7 @@
+"use client"
+
+import { useRouter } from 'next/navigation'
+import { useMutation } from '@tanstack/react-query'
 import DashboardSidebar from '@/components/protectroutes/SideBar'
 import MobileBottomNav from '@/components/protectroutes/MobileBottomNav'
 import TutorTopbar from '@/components/tutor/TutorTopbar'
@@ -6,8 +10,24 @@ import ImprovementInsights from '@/components/tutor/ImprovementInsights'
 import Mentor from '@/components/tutor/Mentor'
 import SessionHistory from '@/components/tutor/SessionHistory'
 import ExtraPracticeCard from '@/components/tutor/ExtraPracticeCard'
+import { useDashboard } from '@/hooks/useDashboard'
+import { useUser } from '@/hooks/useUser'
 
 export default function TutorPage() {
+  const router = useRouter()
+  const { user } = useUser()
+  const { data } = useDashboard()
+
+  const startSessionMutation = useMutation({
+    mutationFn: async () => {
+      if (!user?.id) throw new Error('User is not authenticated')
+      return crypto.randomUUID()
+    },
+    onSuccess: (localSessionId) => {
+      router.push(`/tutor/session/${localSessionId}`)
+    },
+  })
+
   return (
     <div className="flex min-h-screen" style={{ background: '#f5f6ff' }}>
       <DashboardSidebar />
@@ -20,7 +40,10 @@ export default function TutorPage() {
 
             {/* ── Row 1: Next Session + Improvement Insights ── */}
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_280px]">
-              <NextSession />
+              <NextSession
+                onJoinSession={() => startSessionMutation.mutate()}
+                joining={startSessionMutation.isPending}
+              />
               <ImprovementInsights />
             </div>
 
@@ -29,7 +52,10 @@ export default function TutorPage() {
 
             {/* ── Row 3: Session History + Extra Practice ── */}
             <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[1fr_220px]">
-              <SessionHistory />
+              <SessionHistory
+                sessions={data?.recent_sessions || []}
+                onViewReport={(sessionId) => router.push(`/tutor/report/${sessionId}`)}
+              />
               <ExtraPracticeCard />
             </div>
 

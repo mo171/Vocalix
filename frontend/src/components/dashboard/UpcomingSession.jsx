@@ -1,4 +1,4 @@
-export default function UpcomingSession() {
+export default function UpcomingSession({ title = 'Mock IELTS Speaking Interview', scheduleLabel = 'Tomorrow, 10:30 AM' }) {
   return (
     <div
       className="flex flex-col items-start justify-between gap-4 rounded-3xl p-5 transition-transform duration-200 hover:-translate-y-0.5 md:flex-row md:items-center md:p-6"
@@ -15,14 +15,14 @@ export default function UpcomingSession() {
           className="font-display text-[33px] font-extrabold leading-[1.05] text-white md:text-2xl"
           style={{ letterSpacing: '-0.02em' }}
         >
-          Mock IELTS Speaking<br />Interview
+          {title}
         </h2>
         <div className="flex items-center gap-2 mt-1">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="rgba(255,255,255,0.70)">
             <path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z" />
           </svg>
           <span className="text-sm font-semibold" style={{ color: 'rgba(255,255,255,0.85)' }}>
-            Tomorrow, 10:30 AM
+            {scheduleLabel}
           </span>
         </div>
       </div>

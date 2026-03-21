@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { useRouter } from "next/navigation";
-import { useAuth, useAuthActions } from "@/store/authStore";
-import { Loader2, AlertCircle } from "lucide-react";
+import { useAuth, useAuthActions, useAuthStore } from "@/store/authStore";
+import { AlertCircle } from "lucide-react";
+import { apiPost } from "@/lib/api";
+import { ButtonLoader } from "@/components/shared/Loaders";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,21 +22,9 @@ import {
 
 export default function LoginPage() {
   const router = useRouter();
-  const { signIn, initializeAuth } = useAuthActions();
-  const { isAuthenticated, loading } = useAuth();
+  const { signIn } = useAuthActions();
+  const { isAuthenticated, loading, authError } = useAuth();
   const [genericError, setGenericError] = useState("");
-
-  useEffect(() => {
-    let cleanup = () => {};
-
-    const setupAuth = async () => {
-      cleanup = (await initializeAuth()) || (() => {});
-    };
-
-    setupAuth();
-
-    return () => cleanup();
-  }, [initializeAuth]);
 
   useEffect(() => {
     if (!loading && isAuthenticated) {
@@ -52,7 +42,21 @@ export default function LoginPage() {
     setGenericError("");
     try {
       await signIn(data.email, data.password);
-      router.push("/dashboard"); // or wherever the user goes after login
+      const authUser = useAuthStore.getState().user;
+      if (!authUser?.id || !authUser?.email) {
+        throw new Error("Unable to load authenticated user");
+      }
+
+      const syncResponse = await apiPost("/auth/sync", {
+        user_id: authUser.id,
+        email: authUser.email,
+      });
+
+      if (syncResponse?.onboarding_completed) {
+        router.push("/dashboard");
+      } else {
+        router.push("/onboarding");
+      }
     } catch (error) {
       setGenericError(error.message || "Invalid email or password");
     }
@@ -128,10 +132,10 @@ export default function LoginPage() {
             )}
           </div>
 
-          {genericError && (
+          {(authError?.login || genericError) && (
             <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600">
               <AlertCircle className="h-4 w-4" />
-              {genericError}
+              {authError?.login || genericError}
             </div>
           )}
 
@@ -142,7 +146,7 @@ export default function LoginPage() {
           >
             {isSubmitting ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <ButtonLoader className="mr-2" />
                 Signing In...
               </>
             ) : (

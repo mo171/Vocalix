@@ -2,7 +2,7 @@ import Link from 'next/link'
 
 export default function FloatingChatButton() {
   return (
-    <Link href="/chat">
+    <Link href="/chat/session/new">
       <button
         className="fixed bottom-6 right-6 z-50 hidden h-12 w-12 items-center justify-center rounded-full shadow-xl transition-all hover:scale-110 active:scale-95 md:flex"
         style={{

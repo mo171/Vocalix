@@ -1,11 +1,32 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 const waveHeights = [4, 10, 18, 8, 22, 14, 28, 10, 20, 6, 16, 24, 12, 20, 8, 14, 22, 16, 10, 18, 6, 24, 14, 8, 20, 12, 18, 10, 22, 8]
 
-export default function RecordingPlayer() {
+export default function RecordingPlayer({ audioUrl, transcript }) {
   const [playing, setPlaying] = useState(false)
+  const audioRef = useRef(null)
+
+  const togglePlay = async () => {
+    if (!audioRef.current) {
+      setPlaying((prev) => !prev)
+      return
+    }
+
+    if (playing) {
+      audioRef.current.pause()
+      setPlaying(false)
+      return
+    }
+
+    try {
+      await audioRef.current.play()
+      setPlaying(true)
+    } catch {
+      setPlaying(false)
+    }
+  }
 
   return (
     <div
@@ -19,7 +40,7 @@ export default function RecordingPlayer() {
       <div className="flex items-center gap-3 sm:gap-4">
         {/* Play button */}
         <button
-          onClick={() => setPlaying(p => !p)}
+          onClick={togglePlay}
           className="w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center shrink-0 transition-all hover:opacity-90 active:scale-95"
           style={{ background: '#4a40e0', boxShadow: '0 4px 16px 0 rgba(74,64,224,0.30)' }}
         >
@@ -54,10 +75,18 @@ export default function RecordingPlayer() {
 
           {/* Time */}
           <span className="text-xs sm:text-sm font-mono self-end leading-none" style={{ color: '#545b6d' }}>
-            0:04 / 0:12
+            {audioUrl ? 'Tap to play' : 'No audio available'}
           </span>
         </div>
       </div>
+
+      {audioUrl && <audio ref={audioRef} src={audioUrl} onEnded={() => setPlaying(false)} className="hidden" />}
+
+      {transcript && (
+        <p className="mt-3 text-xs" style={{ color: '#545b6d' }}>
+          Transcript: {transcript}
+        </p>
+      )}
     </div>
   )
 }

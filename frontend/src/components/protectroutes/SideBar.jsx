@@ -24,7 +24,7 @@ const navItems = [
   },
   {
     label: 'Friendly Chat',
-    href: '/chat',
+    href: '/chat/session/new',
     icon: (
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
         <path d="M12 2C6.48 2 2 6.48 2 12c0 1.85.5 3.58 1.37 5.07L2 22l4.93-1.37C8.42 21.5 10.15 22 12 22c5.52 0 10-4.48 10-10S17.52 2 12 2zm1 14H7v-2h6v2zm4-4H7v-2h10v2zm0-4H7V6h10v2z" />
@@ -74,7 +74,7 @@ export default function DashboardSidebar() {
 
   return (
     <aside
-      className="hidden min-h-full w-[200px] shrink-0 flex-col md:flex"
+      className="hidden min-h-full w-50 shrink-0 flex-col md:flex"
       style={{
         background: '#eff1fb',
         borderRight: '1px solid rgba(166,173,193,0.15)',
@@ -93,7 +93,9 @@ export default function DashboardSidebar() {
       {/* Nav */}
       <nav className="flex flex-1 flex-col gap-1 px-3 py-4">
         {navItems.map((item) => {
+          const chatRoute = item.href.startsWith('/chat/session/')
           const active =
+            (chatRoute && pathname.startsWith('/chat/session/')) ||
             pathname === item.href ||
             pathname.includes(`${item.href}/`) ||
             pathname.includes(item.href)
@@ -102,7 +104,7 @@ export default function DashboardSidebar() {
             <Link
               key={item.href}
               href={item.href}
-              className="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200 hover:-translate-y-[1px]"
+              className="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200 hover:-translate-y-px"
               style={{
                 background: active ? '#edf0ff' : 'transparent',
                 color: active ? '#4a40e0' : '#545b6d',
@@ -123,7 +125,7 @@ export default function DashboardSidebar() {
       {/* Start Practice CTA */}
       <div className="p-4 border-t" style={{ borderColor: 'rgba(166,173,193,0.15)' }}>
         <button
-          className="w-full rounded-xl py-3 text-sm font-bold text-white transition-all duration-200 hover:-translate-y-[1px] hover:opacity-90 active:scale-95"
+          className="w-full rounded-xl py-3 text-sm font-bold text-white transition-all duration-200 hover:-translate-y-px hover:opacity-90 active:scale-95"
           style={{ background: '#4a40e0' }}
         >
           Start Practice

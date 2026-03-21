@@ -13,10 +13,13 @@ logger = get_logger(__name__)
 
 async def handle_vapi_event(event_type: str, message: dict) -> dict | None:
     handlers = {
-        "call-start":    _handle_call_start,
-        "call-end":      _handle_call_end,
-        "transcript":    _handle_transcript,
-        "status-update": _handle_status_update,
+        "call-start":         _handle_call_start,
+        "call-end":           _handle_call_end,
+        "transcript":         _handle_transcript,
+        "status-update":      _handle_status_update,
+        "end-of-call-report": _handle_end_of_call_report,
+        "speech-update":      _handle_status_update,
+        "hang":               _handle_status_update,
     }
     handler = handlers.get(event_type)
     if not handler:
@@ -40,7 +43,7 @@ async def _handle_call_start(message: dict) -> dict:
         )
         return {"status": "error", "reason": "missing user_id"}
 
-    session_type = _resolve_session_type(assistant_id)
+    session_type = metadata.get("session_type") or _resolve_session_type(assistant_id)
 
     result = (
         db.table("sessions")
@@ -239,6 +242,16 @@ async def _handle_status_update(message: dict) -> dict:
     logger.info(
         "VAPI status update",
         extra={"status": message.get("status")},
+    )
+    return {"status": "ok"}
+
+
+async def _handle_end_of_call_report(message: dict) -> dict:
+    call = message.get("call", {})
+    vapi_call_id = call.get("id")
+    logger.info(
+        "End of call report received",
+        extra={"vapi_call_id": vapi_call_id},
     )
     return {"status": "ok"}
 

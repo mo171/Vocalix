@@ -1,4 +1,4 @@
-export default function GreetingSection() {
+export default function GreetingSection({ fullName = 'Learner', proficiencyLevel = 'Developing Fluency' }) {
   return (
     <div className="flex flex-col gap-2">
       {/* Badge */}
@@ -7,14 +7,14 @@ export default function GreetingSection() {
         style={{ background: '#e8e7ff', color: '#4a40e0' }}
       >
         <span className="w-1.5 h-1.5 rounded-full bg-current" />
-        Professional Proficiency
+        {proficiencyLevel}
       </span>
 
       <h1
         className="font-display font-extrabold text-3xl md:text-4xl flex items-center gap-2"
         style={{ color: '#282f3f', letterSpacing: '-0.02em' }}
       >
-        Good Evening, Priya
+        Good Evening, {fullName}
         <span>👋</span>
       </h1>
 

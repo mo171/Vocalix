@@ -1,27 +1,18 @@
-const tasks = [
-  {
-    icon: '🎤',
-    iconBg: '#fde8f4',
-    title: 'Pronunciation Practice',
-    desc: "Focus on 'th' and 'v' consonant clusters.",
-    time: '15 MIN',
-    xp: '+30 XP',
-    timeColor: '#983772',
-    timeBg: '#fde8f4',
-  },
-  {
-    icon: '⚡',
+import { InlineLoader } from '@/components/shared/Loaders'
+
+export default function TodaysTasks({ tasks = [], onCompleteTask, completingTaskId = null, xpReward = null }) {
+  const mappedTasks = tasks.map((task) => ({
+    id: task.id,
+    icon: '🎯',
     iconBg: '#e8e7ff',
-    title: 'Confidence Exercise',
-    desc: 'Simulate a coffee shop order interaction.',
-    time: '10 MIN',
-    xp: '+20 XP',
+    title: task.title,
+    desc: task.description,
+    time: task.category?.toUpperCase() || 'TASK',
+    xp: `+${task.xp_reward || 0} XP`,
     timeColor: '#4a40e0',
     timeBg: '#e8e7ff',
-  },
-]
+  }))
 
-export default function TodaysTasks() {
   return (
     <div className="flex flex-col gap-3">
       <h3
@@ -34,10 +25,24 @@ export default function TodaysTasks() {
         Today's Tasks
       </h3>
 
+      {xpReward ? (
+        <div className="inline-flex items-center rounded-full bg-[#d3f4e8] px-3 py-1 text-xs font-bold text-[#1e7d5a]">
+          +{xpReward} XP earned
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {tasks.map((t) => (
+        {mappedTasks.length === 0 ? (
+          <div
+            className="rounded-xl p-4 text-sm"
+            style={{ background: '#ffffff', boxShadow: '0 1px 8px 0 rgba(74,64,224,0.05)', color: '#545b6d' }}
+          >
+            No tasks for today yet.
+          </div>
+        ) : mappedTasks.map((t) => (
           <div
             key={t.title}
+            onClick={() => onCompleteTask?.(t.id)}
             className="flex flex-col gap-3 p-4 rounded-xl cursor-pointer transition-all hover:-translate-y-0.5"
             style={{ background: '#ffffff', boxShadow: '0 1px 8px 0 rgba(74,64,224,0.05)' }}
           >
@@ -66,6 +71,7 @@ export default function TodaysTasks() {
               >
                 {t.xp}
               </span>
+              {completingTaskId === t.id ? <InlineLoader /> : null}
             </div>
           </div>
         ))}

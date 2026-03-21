@@ -1,7 +1,26 @@
 'use client'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useAuthActions } from '@/store/authStore'
+
+function AuthInitializer({ children }) {
+  const { initializeAuth } = useAuthActions()
+
+  useEffect(() => {
+    let cleanup = () => {}
+
+    const setup = async () => {
+      cleanup = (await initializeAuth()) || (() => {})
+    }
+
+    setup()
+
+    return () => cleanup()
+  }, [initializeAuth])
+
+  return children
+}
 
 export default function Providers({ children }) {
   const [queryClient] = useState(
@@ -18,7 +37,7 @@ export default function Providers({ children }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      {children}
+      <AuthInitializer>{children}</AuthInitializer>
     </QueryClientProvider>
   )
 }

@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { useRouter } from "next/navigation";
-import { useAuth, useAuthActions } from "@/store/authStore";
-import { Loader2, AlertCircle, ArrowRight } from "lucide-react";
+import { useAuth, useAuthActions, useAuthStore } from "@/store/authStore";
+import { AlertCircle, ArrowRight } from "lucide-react";
+import { apiPost } from "@/lib/api";
+import { ButtonLoader } from "@/components/shared/Loaders";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,21 +23,9 @@ import {
 
 export default function SignupPage() {
   const router = useRouter();
-  const { signUp, initializeAuth } = useAuthActions();
-  const { isAuthenticated, loading } = useAuth();
+  const { signUp } = useAuthActions();
+  const { isAuthenticated, loading, authError } = useAuth();
   const [genericError, setGenericError] = useState("");
-
-  useEffect(() => {
-    let cleanup = () => {};
-
-    const setupAuth = async () => {
-      cleanup = (await initializeAuth()) || (() => {});
-    };
-
-    setupAuth();
-
-    return () => cleanup();
-  }, [initializeAuth]);
 
   useEffect(() => {
     if (!loading && isAuthenticated) {
@@ -57,7 +47,16 @@ export default function SignupPage() {
     setGenericError("");
     try {
       await signUp(data.email, data.password);
-      router.push("/login?signup=success");
+      const authUser = useAuthStore.getState().user;
+
+      if (authUser?.id && authUser?.email) {
+        await apiPost("/auth/sync", {
+          user_id: authUser.id,
+          email: authUser.email,
+        });
+      }
+
+      router.push("/onboarding");
     } catch (error) {
       setGenericError(error.message || "Failed to create account");
     }
@@ -190,10 +189,10 @@ export default function SignupPage() {
             </div>
           </div>
 
-          {genericError && (
+          {(authError?.signup || genericError) && (
             <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600">
               <AlertCircle className="h-4 w-4" />
-              {genericError}
+              {authError?.signup || genericError}
             </div>
           )}
 
@@ -204,7 +203,7 @@ export default function SignupPage() {
           >
             {isSubmitting ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <ButtonLoader className="mr-2" />
                 Creating Account...
               </>
             ) : (

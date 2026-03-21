@@ -1,4 +1,6 @@
-export default function NextSession() {
+import { ButtonLoader } from '@/components/shared/Loaders'
+
+export default function NextSession({ onJoinSession, joining = false }) {
   return (
     <div
       className="flex flex-col gap-4 rounded-[20px] p-4 transition-transform duration-200 hover:-translate-y-0.5 sm:p-5 md:p-6"
@@ -56,6 +58,8 @@ export default function NextSession() {
       {/* Action buttons */}
       <div className="mt-1 flex flex-col items-stretch gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <button
+          onClick={onJoinSession}
+          disabled={joining}
           className="rounded-xl px-5 py-2.5 text-sm font-semibold transition-all duration-200 hover:-translate-y-px sm:w-auto"
           style={{
             background: '#eceff8',
@@ -63,7 +67,10 @@ export default function NextSession() {
             border: '1.5px solid rgba(166,173,193,0.20)',
           }}
         >
-          Join Session
+          <span className="inline-flex items-center gap-2">
+            {joining ? <ButtonLoader className="border-t-[#adb4c8]" /> : null}
+            Join Session
+          </span>
         </button>
         <button
           className="rounded-xl px-2 py-2 text-left text-sm font-semibold transition-all duration-200 hover:-translate-y-px hover:opacity-80"

@@ -1,0 +1,57 @@
+import os
+import uuid
+from src.lib.supabase import get_service_client
+from src.lib.logger import get_logger
+
+logger = get_logger(__name__)
+
+AUDIO_BUCKET = "audio-recordings"
+
+
+async def upload_audio(
+    file_bytes: bytes,
+    user_id: str,
+    session_id: str,
+    turn_id: str | None = None,
+    content_type: str = "audio/webm",
+) -> str:
+    """
+    Upload audio bytes to Supabase Storage.
+    Returns a signed URL valid for 7 days.
+
+    Storage path:
+        {user_id}/{session_id}/{turn_id or uuid}.webm
+    """
+    client = get_service_client()
+    filename = f"{turn_id or uuid.uuid4()}.webm"
+    path = f"{user_id}/{session_id}/{filename}"
+
+    client.storage.from_(AUDIO_BUCKET).upload(
+        path=path,
+        file=file_bytes,
+        file_options={"content-type": content_type},
+    )
+
+    signed = client.storage.from_(AUDIO_BUCKET).create_signed_url(
+        path=path,
+        expires_in=604800,  # 7 days
+    )
+    url = signed["signedURL"]
+
+    logger.info(
+        "Audio uploaded",
+        extra={"path": path, "user_id": user_id, "session_id": session_id},
+    )
+    return url
+
+
+async def delete_audio(path: str) -> None:
+    """Remove an audio file from storage."""
+    client = get_service_client()
+    client.storage.from_(AUDIO_BUCKET).remove([path])
+    logger.info("Audio deleted", extra={"path": path})
+
+
+def get_audio_path(user_id: str, session_id: str, turn_id: str) -> str:
+    """Reconstruct storage path from identifiers."""
+    return f"{user_id}/{session_id}/{turn_id}.webm"

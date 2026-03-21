@@ -1,0 +1,552 @@
+-- ================================
+-- VOCALYX DATABASE
+-- Refined Schema v1.0
+-- ================================
+
+-- ================================
+-- EXTENSIONS
+-- ================================
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "vector";
+CREATE EXTENSION IF NOT EXISTS "pg_trgm"; -- for text search on transcripts
+
+-- ================================
+-- ENUMS
+-- ================================
+CREATE TYPE proficiency_level    AS ENUM ('beginner', 'novice', 'professional');
+CREATE TYPE subscription_status  AS ENUM ('trial', 'active', 'expired', 'cancelled');
+CREATE TYPE session_type         AS ENUM ('tutor', 'friendly', 'ielts', 'workbench');
+CREATE TYPE session_status       AS ENUM ('active', 'processing', 'completed', 'error');
+CREATE TYPE task_category        AS ENUM (
+  'pronunciation_practice',
+  'confidence_building',
+  'general_speaking_tips'
+);
+CREATE TYPE onboarding_step      AS ENUM ('speaking', 'grammar', 'listening', 'complete');
+CREATE TYPE speaker_role         AS ENUM ('user', 'ai');
+CREATE TYPE message_role         AS ENUM ('user', 'ai');
+CREATE TYPE agent_name_type      AS ENUM (
+  'tutor_agent',
+  'friendly_agent',
+  'ielts_agent',
+  'workbench_agent',
+  'scoring_agent',
+  'report_agent',
+  'task_agent',
+  'rag_agent',
+  'onboarding_agent'
+);
+
+-- ================================
+-- USERS
+-- ================================
+CREATE TABLE users (
+  id                      TEXT PRIMARY KEY,          -- Supabase auth UID (uuid as text)
+  email                   TEXT NOT NULL UNIQUE,
+  full_name               TEXT,
+  avatar_url              TEXT,
+
+  proficiency_level       proficiency_level DEFAULT 'beginner',
+
+  -- Onboarding
+  onboarding_completed    BOOLEAN DEFAULT FALSE,
+  onboarding_step         onboarding_step DEFAULT 'speaking',
+
+  -- Subscription
+  subscription_status     subscription_status DEFAULT 'trial',
+  subscription_expires_at TIMESTAMPTZ,
+  razorpay_customer_id    TEXT,
+  razorpay_subscription_id TEXT,
+
+  -- Meta
+  created_at              TIMESTAMPTZ DEFAULT NOW(),
+  updated_at              TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ================================
+-- ONBOARDING RESPONSES
+-- Stores raw answers from the 3-step onboarding flow
+-- ================================
+CREATE TABLE onboarding_responses (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id         TEXT UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+
+  -- Step 1: Speaking
+  speaking_audio_url      TEXT,
+  speaking_duration_ms    INT,
+
+  -- Step 2: Grammar (stores selected answers as JSON)
+  grammar_answers         JSONB DEFAULT '{}',
+  grammar_score           NUMERIC CHECK (grammar_score BETWEEN 0 AND 100),
+
+  -- Step 3: Listening
+  listening_answer        TEXT,
+  listening_correct       BOOLEAN,
+
+  -- Final computed result
+  assigned_proficiency    proficiency_level,
+  scoring_breakdown       JSONB,          -- raw scores per dimension
+
+  created_at              TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ================================
+-- SPEECH PROFILE (LONG-TERM MEMORY)
+-- One row per user, updated after every session
+-- ================================
+CREATE TABLE speech_profiles (
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id             TEXT UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+
+  -- Phoneme & accent
+  weak_phonemes       TEXT[]  DEFAULT '{}',
+  mti_patterns        TEXT[]  DEFAULT '{}',   -- e.g. ['retroflex_t', 'dental_th']
+
+  -- Fluency signals
+  fluency_trend       NUMERIC[] DEFAULT '{}', -- ordered history of fluency scores
+  avg_speech_rate     NUMERIC,                -- words per minute average
+  avg_pause_duration  NUMERIC,                -- seconds
+
+  -- Vocabulary
+  vocabulary_gaps     TEXT[] DEFAULT '{}',
+  common_filler_words TEXT[] DEFAULT '{}',    -- e.g. ['um','uh','like']
+
+  -- Aggregate scores (rolling averages)
+  avg_pronunciation   NUMERIC CHECK (avg_pronunciation BETWEEN 0 AND 100),
+  avg_fluency         NUMERIC CHECK (avg_fluency BETWEEN 0 AND 100),
+  avg_grammar         NUMERIC CHECK (avg_grammar BETWEEN 0 AND 100),
+  avg_vocabulary      NUMERIC CHECK (avg_vocabulary BETWEEN 0 AND 100),
+
+  -- Session counts
+  total_sessions      INT DEFAULT 0,
+  total_tutor_sessions INT DEFAULT 0,
+
+  -- Profile embedding for RAG similarity
+  embedding           VECTOR(1536),
+
+  last_updated        TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ================================
+-- SESSIONS
+-- Unified session table for tutor / friendly / ielts / workbench
+-- ================================
+CREATE TABLE sessions (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id         TEXT REFERENCES users(id) ON DELETE CASCADE,
+
+  type            session_type NOT NULL,
+  agent_type      agent_name_type,
+
+  -- VAPI integration
+  vapi_call_id    TEXT UNIQUE,        -- VAPI's call identifier
+  vapi_call_data  JSONB,              -- raw VAPI call object for debugging
+
+  status          session_status DEFAULT 'active',
+
+  -- Session-level aggregate scores (computed post-session)
+  avg_pronunciation   NUMERIC CHECK (avg_pronunciation BETWEEN 0 AND 100),
+  avg_fluency         NUMERIC CHECK (avg_fluency BETWEEN 0 AND 100),
+  avg_grammar         NUMERIC CHECK (avg_grammar BETWEEN 0 AND 100),
+  avg_vocabulary      NUMERIC CHECK (avg_vocabulary BETWEEN 0 AND 100),
+
+  started_at      TIMESTAMPTZ DEFAULT NOW(),
+  ended_at        TIMESTAMPTZ,
+
+  -- Duration in seconds (computed on close)
+  duration_seconds INT
+);
+
+CREATE INDEX idx_sessions_user       ON sessions(user_id);
+CREATE INDEX idx_sessions_type       ON sessions(type);
+CREATE INDEX idx_sessions_status     ON sessions(status);
+CREATE INDEX idx_sessions_vapi       ON sessions(vapi_call_id);
+
+-- ================================
+-- SESSION TURNS
+-- Every user/AI utterance in a voice session
+-- ================================
+CREATE TABLE session_turns (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id      UUID REFERENCES sessions(id) ON DELETE CASCADE,
+
+  speaker         speaker_role NOT NULL,
+  turn_index      INT NOT NULL,           -- ordering within session (0-based)
+
+  -- Transcript
+  text            TEXT,
+  transcript_source TEXT DEFAULT 'deepgram', -- 'deepgram' | 'whisper'
+
+  -- Audio
+  audio_url       TEXT,                   -- Supabase storage URL
+  duration_ms     INT,
+
+  -- Timing (relative to session start)
+  start_time_ms   INT,
+  end_time_ms     INT,
+
+  -- Word-level alignment (from MFA/Wav2Vec2)
+  word_alignments JSONB,  
+  -- format: [{"word":"hello","start_ms":120,"end_ms":450,"phonemes":["HH","AH","L","OW"]}]
+
+  created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_turns_session    ON session_turns(session_id);
+CREATE INDEX idx_turns_speaker    ON session_turns(session_id, speaker);
+
+-- ================================
+-- TURN SCORES
+-- Per-turn analysis scores (user turns only)
+-- ================================
+CREATE TABLE turn_scores (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  turn_id         UUID UNIQUE REFERENCES session_turns(id) ON DELETE CASCADE,
+  session_id      UUID REFERENCES sessions(id) ON DELETE CASCADE,   -- denormalized for fast queries
+
+  -- Core scores
+  pronunciation   NUMERIC CHECK (pronunciation BETWEEN 0 AND 100),
+  fluency         NUMERIC CHECK (fluency BETWEEN 0 AND 100),
+  grammar         NUMERIC CHECK (grammar BETWEEN 0 AND 100),
+  vocabulary      NUMERIC CHECK (vocabulary BETWEEN 0 AND 100),
+
+  -- Granular signals
+  speech_rate_wpm     NUMERIC,
+  pause_count         INT,
+  filler_word_count   INT,
+  filler_words        TEXT[] DEFAULT '{}',
+
+  -- Phoneme-level detail
+  weak_phonemes_detected  TEXT[] DEFAULT '{}',
+  mti_flags               TEXT[] DEFAULT '{}',
+
+  -- Grammar signals
+  grammar_errors  JSONB DEFAULT '[]',
+  -- format: [{"type":"tense","original":"she go","corrected":"she went"}]
+
+  -- Vocabulary signals
+  vocabulary_suggestions JSONB DEFAULT '[]',
+  -- format: [{"used":"very good","alternatives":["excellent","remarkable"]}]
+
+  scoring_model   TEXT DEFAULT 'wav2vec2',    -- model used
+  processing_ms   INT,                        -- how long scoring took
+
+  created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_turn_scores_session ON turn_scores(session_id);
+
+-- ================================
+-- TURN CORRECTIONS
+-- Correction generated after each user turn
+-- ================================
+CREATE TABLE turn_corrections (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  turn_id         UUID UNIQUE REFERENCES session_turns(id) ON DELETE CASCADE,
+  session_id      UUID REFERENCES sessions(id) ON DELETE CASCADE,
+
+  original_text   TEXT NOT NULL,
+  corrected_text  TEXT NOT NULL,
+  explanation     TEXT,
+
+  -- Categorised correction type
+  correction_type TEXT,   -- 'grammar' | 'pronunciation' | 'vocabulary' | 'fluency'
+  severity        TEXT,   -- 'minor' | 'moderate' | 'major'
+
+  -- Was this correction spoken aloud to user?
+  delivered       BOOLEAN DEFAULT FALSE,
+
+  created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_corrections_session ON turn_corrections(session_id);
+
+-- ================================
+-- WORKBENCH RECORDINGS
+-- Single-sentence analysis tool
+-- ================================
+CREATE TABLE workbench_recordings (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id         TEXT REFERENCES users(id) ON DELETE CASCADE,
+  session_id      UUID REFERENCES sessions(id) ON DELETE SET NULL,
+
+  -- The target sentence user was asked to say
+  target_sentence TEXT NOT NULL,
+
+  -- Audio
+  audio_url       TEXT,
+  duration_ms     INT,
+
+  -- Transcript
+  transcript      TEXT,
+
+  -- Word-level results
+  word_scores     JSONB DEFAULT '[]',
+  -- format: [{"word":"weather","score":42,"phonemes":"/ð/ /ə/","status":"incorrect","tip":"..."}]
+
+  time_alignments JSONB DEFAULT '[]',
+  -- format: [{"word":"weather","start_ms":210,"end_ms":580}]
+
+  -- Aggregate
+  overall_score   NUMERIC CHECK (overall_score BETWEEN 0 AND 100),
+
+  -- Status
+  status          TEXT DEFAULT 'pending',   -- 'pending' | 'processed' | 'error'
+
+  created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_workbench_user ON workbench_recordings(user_id);
+
+-- ================================
+-- SESSION REPORTS
+-- Generated post-session by Inngest pipeline
+-- ================================
+CREATE TABLE session_reports (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id      UUID UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
+  user_id         TEXT REFERENCES users(id) ON DELETE CASCADE,
+
+  -- Tutor report fields
+  improvement_phrases     TEXT[] DEFAULT '{}',
+  vocabulary_suggestions  TEXT[] DEFAULT '{}',
+  agent_feedback          TEXT,
+  confidence_score        NUMERIC CHECK (confidence_score BETWEEN 0 AND 100),
+
+  -- IELTS-specific fields
+  band_score_low          NUMERIC CHECK (band_score_low BETWEEN 1.0 AND 9.0),
+  band_score_high         NUMERIC CHECK (band_score_high BETWEEN 1.0 AND 9.0),
+  ielts_dimension_scores  JSONB,
+  -- format: {"fluency":6.5,"pronunciation":6.0,"grammar":7.0,"vocabulary":6.5}
+
+  -- Shared
+  weakest_dimension       TEXT,   -- 'pronunciation' | 'fluency' | 'grammar' | 'vocabulary'
+  improvement_plan        JSONB,  -- structured plan object
+  summary                 TEXT,   -- AI-generated session summary
+
+  -- Generation metadata
+  generated_by            TEXT DEFAULT 'report_agent',
+  processing_time_ms      INT,
+
+  created_at              TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ================================
+-- DAILY TASKS
+-- Exactly 3 per tutor session, one per category
+-- ================================
+CREATE TABLE daily_tasks (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id         TEXT REFERENCES users(id) ON DELETE CASCADE,
+  session_id      UUID REFERENCES sessions(id) ON DELETE SET NULL,
+  report_id       UUID REFERENCES session_reports(id) ON DELETE SET NULL,
+
+  category        task_category NOT NULL,
+  title           TEXT NOT NULL,
+  description     TEXT NOT NULL,
+
+  -- Optional deep link to relevant workbench exercise
+  workbench_sentence TEXT,
+
+  due_date        DATE NOT NULL,
+  completed       BOOLEAN DEFAULT FALSE,
+  completed_at    TIMESTAMPTZ,
+
+  -- XP reward
+  xp_reward       INT DEFAULT 20,
+
+  created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_tasks_user         ON daily_tasks(user_id);
+CREATE INDEX idx_tasks_due          ON daily_tasks(user_id, due_date);
+CREATE INDEX idx_tasks_session      ON daily_tasks(session_id);
+
+-- ================================
+-- FRIENDLY CHAT (TEXT FALLBACK)
+-- Separate from voice sessions — stores text-based chat
+-- ================================
+CREATE TABLE chat_sessions (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id         TEXT REFERENCES users(id) ON DELETE CASCADE,
+  agent_type      agent_name_type DEFAULT 'friendly_agent',
+  created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE chat_messages (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id      UUID REFERENCES chat_sessions(id) ON DELETE CASCADE,
+  role            message_role NOT NULL,
+  content         TEXT NOT NULL,
+  created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_chat_messages_session ON chat_messages(session_id);
+
+-- ================================
+-- RAG MEMORIES (VECTOR STORE)
+-- Long-term personalization memory
+-- ================================
+CREATE TABLE rag_memories (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id         TEXT REFERENCES users(id) ON DELETE CASCADE,
+  session_id      UUID REFERENCES sessions(id) ON DELETE SET NULL,
+  turn_id         UUID REFERENCES session_turns(id) ON DELETE SET NULL,
+
+  -- Memory content
+  content         TEXT NOT NULL,      -- human-readable memory string
+  memory_type     TEXT NOT NULL,      -- 'pronunciation_error' | 'grammar_pattern' | 'vocabulary_gap' | 'mti_pattern' | 'improvement'
+
+  -- Source metadata
+  metadata        JSONB DEFAULT '{}',
+  -- e.g.: {"phoneme":"th","word":"weather","session_type":"tutor","severity":"major"}
+
+  -- Vector
+  embedding       VECTOR(1536),
+
+  created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- IVFFlat index for fast cosine similarity search
+CREATE INDEX rag_memories_embedding_idx
+ON rag_memories
+USING ivfflat (embedding vector_cosine_ops)
+WITH (lists = 100);
+
+CREATE INDEX idx_rag_user         ON rag_memories(user_id);
+CREATE INDEX idx_rag_memory_type  ON rag_memories(user_id, memory_type);
+
+-- ================================
+-- PAYMENTS / SUBSCRIPTIONS
+-- ================================
+CREATE TABLE payments (
+  id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id                 TEXT REFERENCES users(id) ON DELETE CASCADE,
+
+  razorpay_order_id       TEXT UNIQUE,
+  razorpay_payment_id     TEXT UNIQUE,
+  razorpay_signature      TEXT,
+
+  amount                  INT NOT NULL,     -- in paise (INR smallest unit)
+  currency                TEXT DEFAULT 'INR',
+  status                  TEXT NOT NULL,    -- 'created' | 'paid' | 'failed' | 'refunded'
+
+  plan                    TEXT,             -- 'pro_monthly' | 'pro_yearly'
+  subscription_months     INT DEFAULT 1,
+
+  created_at              TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_payments_user ON payments(user_id);
+
+-- ================================
+-- AGENT LOGS (DEBUGGING + OBSERVABILITY)
+-- Full pipeline audit trail
+-- ================================
+CREATE TABLE agent_logs (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id      UUID,               -- nullable (some logs are pre-session)
+  turn_id         UUID,               -- nullable
+
+  agent_name      agent_name_type NOT NULL,
+  action          TEXT NOT NULL,      -- e.g. 'score_turn', 'generate_report', 'retrieve_rag'
+
+  input           JSONB DEFAULT '{}',
+  output          JSONB DEFAULT '{}',
+
+  -- Performance
+  latency_ms      INT,
+  success         BOOLEAN DEFAULT TRUE,
+  error_message   TEXT,
+
+  created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_agent_logs_session ON agent_logs(session_id);
+CREATE INDEX idx_agent_logs_agent   ON agent_logs(agent_name);
+
+-- ================================
+-- USER XP / GAMIFICATION
+-- ================================
+CREATE TABLE user_xp (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id         TEXT REFERENCES users(id) ON DELETE CASCADE,
+
+  xp_earned       INT NOT NULL,
+  reason          TEXT,               -- 'task_completed' | 'session_completed' | 'streak_bonus'
+  source_id       UUID,               -- task_id or session_id
+
+  created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_xp_user ON user_xp(user_id);
+
+-- Aggregate view for dashboard
+CREATE VIEW user_xp_totals AS
+SELECT user_id, SUM(xp_earned) AS total_xp
+FROM user_xp
+GROUP BY user_id;
+
+-- ================================
+-- HELPER: AUTO-UPDATE updated_at
+-- ================================
+CREATE OR REPLACE FUNCTION update_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER users_updated_at
+  BEFORE UPDATE ON users
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+
+-- ================================
+-- ROW LEVEL SECURITY (RLS)
+-- Users can only see their own data
+-- ================================
+ALTER TABLE users                  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE speech_profiles        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE onboarding_responses   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sessions               ENABLE ROW LEVEL SECURITY;
+ALTER TABLE session_turns          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE turn_scores            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE turn_corrections       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workbench_recordings   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE session_reports        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE daily_tasks            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chat_sessions          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chat_messages          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rag_memories           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payments               ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_xp                ENABLE ROW LEVEL SECURITY;
+
+-- Users policy (own row only)
+CREATE POLICY users_self ON users
+  USING (id = auth.uid()::TEXT);
+
+-- Generic user_id policy macro (apply per table)
+CREATE POLICY speech_profiles_self ON speech_profiles
+  USING (user_id = auth.uid()::TEXT);
+CREATE POLICY onboarding_self ON onboarding_responses
+  USING (user_id = auth.uid()::TEXT);
+CREATE POLICY sessions_self ON sessions
+  USING (user_id = auth.uid()::TEXT);
+CREATE POLICY workbench_self ON workbench_recordings
+  USING (user_id = auth.uid()::TEXT);
+CREATE POLICY reports_self ON session_reports
+  USING (user_id = auth.uid()::TEXT);
+CREATE POLICY tasks_self ON daily_tasks
+  USING (user_id = auth.uid()::TEXT);
+CREATE POLICY chat_sessions_self ON chat_sessions
+  USING (user_id = auth.uid()::TEXT);
+CREATE POLICY rag_self ON rag_memories
+  USING (user_id = auth.uid()::TEXT);
+CREATE POLICY payments_self ON payments
+  USING (user_id = auth.uid()::TEXT);
+CREATE POLICY xp_self ON user_xp
+  USING (user_id = auth.uid()::TEXT);
+
+-- Agent logs + turn-level tables: backend service role only (no user RLS)
+-- These are accessed via service_role key, not anon/user key

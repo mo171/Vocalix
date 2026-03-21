@@ -1,55 +1,81 @@
 import os
-from openai import AsyncOpenAI
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langchain_core.messages import BaseMessage
 from src.lib.logger import get_logger
 
 logger = get_logger(__name__)
 
-_client: AsyncOpenAI | None = None
 
-
-def get_openai_client() -> AsyncOpenAI:
-    global _client
-    if _client is None:
-        _client = AsyncOpenAI(api_key=os.environ["OPENAI_API_KEY"])
-        logger.info("OpenAI client initialised")
-    return _client
-
-
-async def chat_completion(
-    messages: list[dict],
-    model: str = "gpt-4o",
+def get_llm(
     temperature: float = 0.3,
+    model: str = "gpt-4o",
     max_tokens: int = 1000,
-    response_format: dict | None = None,
-) -> str:
+) -> ChatOpenAI:
     """
-    Single LLM call wrapper.
-    Returns content string of first choice.
-    Pass response_format={"type": "json_object"} for structured output.
+    Standard LLM instance for all agent nodes and tool calls.
+    LangGraph nodes call: await llm.ainvoke(messages)
     """
-    client = get_openai_client()
-
-    kwargs: dict = dict(
+    return ChatOpenAI(
         model=model,
-        messages=messages,
         temperature=temperature,
         max_tokens=max_tokens,
+        api_key=os.environ["OPENAI_API_KEY"],
     )
-    if response_format:
-        kwargs["response_format"] = response_format
-
-    response = await client.chat.completions.create(**kwargs)
-    return response.choices[0].message.content
 
 
-async def get_embedding(
-    text: str,
-    model: str = "text-embedding-3-large",
-) -> list[float]:
+def get_llm_json(
+    temperature: float = 0.1,
+    model: str = "gpt-4o",
+    max_tokens: int = 2000,
+) -> ChatOpenAI:
     """
-    Generate 1536-dim embedding for RAG store/retrieval.
+    LLM instance with JSON mode enforced.
+    Use for: scoring, report generation, task generation —
+    anywhere structured output is required.
     """
-    client = get_openai_client()
+    return ChatOpenAI(
+        model=model,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        api_key=os.environ["OPENAI_API_KEY"],
+        model_kwargs={"response_format": {"type": "json_object"}},
+    )
+
+
+def get_embeddings() -> OpenAIEmbeddings:
+    """
+    Embedding model for RAG store and retrieval.
+    Produces 1536-dim vectors — matches pgvector VECTOR(1536) column.
+    """
+    return OpenAIEmbeddings(
+        model="text-embedding-3-large",
+        api_key=os.environ["OPENAI_API_KEY"],
+    )
+
+
+async def get_embedding_vector(text: str) -> list[float]:
+    """
+    Convenience function: embed a single string and return the vector.
+    Used by: rag/embed.py, profile/updater.py
+    """
+    embeddings = get_embeddings()
     text = text.replace("\n", " ").strip()
-    response = await client.embeddings.create(input=[text], model=model)
-    return response.data[0].embedding
+    vector = await embeddings.aembed_query(text)
+    logger.info("Embedding generated", extra={"text_length": len(text)})
+    return vector
+
+
+async def llm_invoke(
+    messages: list[BaseMessage],
+    temperature: float = 0.3,
+    json_mode: bool = False,
+) -> str:
+    """
+    Single LLM call outside of a LangGraph agent.
+    Use for: report gen, task gen, correction gen —
+    one-shot calls that don't need a full graph.
+    Returns content string.
+    """
+    llm = get_llm_json(temperature=temperature) if json_mode else get_llm(temperature=temperature)
+    response = await llm.ainvoke(messages)
+    return response.content

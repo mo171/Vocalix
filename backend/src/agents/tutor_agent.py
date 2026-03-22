@@ -385,3 +385,102 @@ async def node_generate_response(state: TutorState) -> TutorState:
 
     except Exception as e:
         logger.error("Response generation failed", extra={"error": str(e)})
+        return {
+            **state,
+            "assistant_response": "Let's continue practicing. Tell me more.",
+            "error": str(e),
+        }
+
+
+# ── Build graph ──
+
+def build_tutor_graph() -> StateGraph:
+    graph = StateGraph(TutorState)
+
+    graph.add_node("load_context",         node_load_context)
+    graph.add_node("retrieve_rag",         node_retrieve_rag)
+    graph.add_node("persist_turn",         node_persist_turn)
+    graph.add_node("score_turn",           node_score_turn)
+    graph.add_node("generate_correction",  node_generate_correction)
+    graph.add_node("store_memories",       node_store_memories)
+    graph.add_node("generate_response",    node_generate_response)
+
+    graph.set_entry_point("load_context")
+    graph.add_edge("load_context",        "retrieve_rag")
+    graph.add_edge("retrieve_rag",        "persist_turn")
+    graph.add_edge("persist_turn",        "score_turn")
+    graph.add_edge("score_turn",          "generate_correction")
+    graph.add_edge("generate_correction", "store_memories")
+    graph.add_edge("store_memories",      "generate_response")
+    graph.add_edge("generate_response",   END)
+
+    return graph.compile()
+
+
+_tutor_graph = build_tutor_graph()
+
+
+# ── Public entry point ──
+
+async def run_tutor_turn(
+    session_id: str,
+    user_id: str,
+    proficiency_level: str,
+    user_transcript: str,
+    turn_index: int,
+    message_history: list[dict],
+) -> dict:
+    """
+    Process a single user turn through the tutor pipeline.
+    Returns assistant response, optional correction payload, and updated messages.
+    """
+    messages: list[BaseMessage] = []
+    for m in message_history:
+        if m["role"] == "user":
+            messages.append(HumanMessage(content=m["content"]))
+        elif m["role"] == "assistant":
+            messages.append(AIMessage(content=m["content"]))
+
+    messages.append(HumanMessage(content=user_transcript))
+
+    initial: TutorState = {
+        "session_id": session_id,
+        "user_id": user_id,
+        "proficiency_level": proficiency_level,
+        "session_number": 1,
+        "messages": messages,
+        "current_user_transcript": user_transcript,
+        "current_turn_index": turn_index,
+        "current_turn_id": None,
+        "agenda_items": [],
+        "session_focus": "",
+        "weak_areas": [],
+        "rag_context": "",
+        "current_scores": {},
+        "current_grammar_errors": [],
+        "current_vocabulary_suggestions": [],
+        "current_weak_phonemes": [],
+        "current_mti_flags": [],
+        "current_correction": None,
+        "current_explanation": None,
+        "correction_severity": None,
+        "assistant_response": "",
+        "error": None,
+    }
+
+    final = await _tutor_graph.ainvoke(initial)
+
+    serialized: list[dict] = []
+    for m in final["messages"]:
+        if isinstance(m, HumanMessage):
+            serialized.append({"role": "user", "content": m.content})
+        elif isinstance(m, AIMessage):
+            serialized.append({"role": "assistant", "content": m.content})
+
+    return {
+        "assistant_response": final.get("assistant_response", ""),
+        "messages": serialized,
+        "correction": final.get("current_correction"),
+        "explanation": final.get("current_explanation"),
+        "scores": final.get("current_scores", {}),
+    }

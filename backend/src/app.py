@@ -14,6 +14,7 @@ from src.lib.supabase import init_supabase
 from src.lib.inngest import inngest_client
 from src.inngest_funtion import post_session_pipeline, xp_award_pipeline
 from src.lib.logger import get_logger
+from src.routes import vapi_llm
 
 logger = get_logger(__name__)
 
@@ -64,7 +65,7 @@ app.include_router(dashboard.router,    prefix="/dashboard",  tags=["Dashboard"]
 # app.include_router(payments.router,     prefix="/payments",   tags=["Payments"])
 app.include_router(vapi_webhook.router, prefix="/vapi",       tags=["VAPI"])
 app.include_router(profile.router,      prefix="/profile",    tags=["Profile"])
-
+app.include_router(vapi_llm.router, prefix="/vapi", tags=["VAPI"])
 
 @app.get("/ping", tags=["Health"])
 async def ping():

@@ -1,4 +1,5 @@
 import os
+import json
 from fastapi import APIRouter, Request, HTTPException, Header
 from src.services.vapi.handler import handle_vapi_event
 from src.lib.logger import get_logger
@@ -17,6 +18,18 @@ def _verify_vapi_signature(_payload: bytes, secret: str | None) -> bool:
         return True
 
     return expected == secret
+
+
+def _payload_preview(payload: dict, max_len: int = 8000) -> str:
+    """Compact payload preview for terminal logs without flooding output."""
+    try:
+        text = json.dumps(payload, ensure_ascii=False)
+    except Exception:
+        text = str(payload)
+
+    if len(text) <= max_len:
+        return text
+    return text[:max_len] + " ...[truncated]"
 
     
     
@@ -57,16 +70,37 @@ async def vapi_webhook(
         event_type = message.get("type", "unknown")
         call = message.get("call", {})
         vapi_call_id = call.get("id") or message.get("callId")
+
         logger.info(
-            "VAPI webhook received",
+            "📩 Webhook payload received from Vapi",
+            extra={
+                "event_type": event_type,
+                "vapi_call_id": vapi_call_id,
+                "payload_preview": _payload_preview(payload),
+            },
+        )
+
+        logger.info(
+            "🛠️ Processing Vapi webhook event",
             extra={"event_type": event_type, "vapi_call_id": vapi_call_id},
         )
 
         response = await handle_vapi_event(event_type, message)
+        logger.info(
+            "✅ Vapi webhook processed",
+            extra={
+                "event_type": event_type,
+                "vapi_call_id": vapi_call_id,
+                "response": response or {"status": "ok"},
+            },
+        )
         return response or {"status": "ok"}
 
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("VAPI webhook processing failed", extra={"error": str(e)})
+        logger.error(
+            "❌ Vapi webhook processing failed",
+            extra={"error": str(e)},
+        )
         raise HTTPException(status_code=500, detail="Webhook processing failed")

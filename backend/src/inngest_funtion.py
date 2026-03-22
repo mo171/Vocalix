@@ -58,6 +58,7 @@ async def post_session_pipeline(
     # Only for tutor and ielts sessions
     report = None
     if session_type in ("tutor", "ielts"):
+        logger.info("[PIPELINE_TRACE] step 1 start: generate report and tasks", extra={"session_id": session_id})
         report = await step.run(
             "generate-report-and-tasks",
             lambda: run_generate_report(
@@ -74,6 +75,7 @@ async def post_session_pipeline(
         )
 
     # ── Step 2: Update speech profile ──
+    logger.info("[PIPELINE_TRACE] step 2 start: update speech profile", extra={"session_id": session_id})
     await step.run(
         "update-speech-profile",
         lambda: run_update_profile(
@@ -88,6 +90,7 @@ async def post_session_pipeline(
 
     # ── Step 3: Store session-level RAG memories ──
     if report:
+        logger.info("[PIPELINE_TRACE] step 3 start: store session memories", extra={"session_id": session_id})
         await step.run(
             "store-session-memories",
             lambda: store_session_memories(
@@ -102,13 +105,14 @@ async def post_session_pipeline(
         )
 
     # ── Step 4: Mark session as completed ──
+    logger.info("[PIPELINE_TRACE] step 4 start: mark session completed", extra={"session_id": session_id})
     await step.run(
         "mark-session-completed",
         lambda: _mark_session_completed(session_id),
     )
     logger.info(
         "Step 4 complete: session marked completed",
-        extra={"session_id": session_id},
+        extra={"session_id": session_id, "pipeline_status": "complete"},
     )
 
     return {

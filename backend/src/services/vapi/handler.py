@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import os
+import json
 from src.lib.supabase import get_service_client
 from src.lib.inngest import send_event
 from src.services.vapi.session_state import (
@@ -15,8 +16,18 @@ logger = get_logger(__name__)
 
 
 def _get_vapi_call_id(message: dict) -> str | None:
-    call = message.get("call", {})
-    return call.get("id") or message.get("callId")
+    call = message.get("call", {}) if isinstance(message, dict) else {}
+    if not isinstance(call, dict):
+        call = {}
+
+    return (
+        call.get("id")
+        or call.get("callId")
+        or call.get("call_id")
+        or message.get("callId")
+        or message.get("call_id")
+        or message.get("id")
+    )
 
 
 def _parse_iso_datetime(value: str | None) -> datetime:
@@ -31,6 +42,7 @@ async def handle_vapi_event(event_type: str, message: dict) -> dict | None:
         "call-end":           _handle_call_end,
         "transcript":         _handle_transcript,
         "status-update":      _handle_status_update,
+        "conversation-update": _handle_status_update,
         "end-of-call-report": _handle_end_of_call_report,
         "speech-update":      _handle_status_update,
         "hang":               _handle_status_update,
@@ -47,8 +59,17 @@ async def _handle_call_start(message: dict) -> dict:
     call         = message.get("call", {})
     vapi_call_id = _get_vapi_call_id(message)
     assistant_id = call.get("assistantId", "")
-    metadata     = call.get("metadata", {})
+    metadata     = _extract_metadata(message)
     user_id      = metadata.get("user_id")
+
+    logger.info(
+        "[TRACE] _handle_call_start entered",
+        extra={
+            "vapi_call_id": vapi_call_id,
+            "assistant_id": assistant_id,
+            "metadata_keys": list(metadata.keys()) if isinstance(metadata, dict) else [],
+        },
+    )
 
     if not vapi_call_id:
         logger.error(
@@ -67,6 +88,10 @@ async def _handle_call_start(message: dict) -> dict:
     session_type = metadata.get("session_type") or _resolve_session_type(assistant_id)
 
     try:
+        logger.info(
+            "[TRACE] inserting session row from call-start",
+            extra={"vapi_call_id": vapi_call_id, "user_id": user_id, "session_type": session_type},
+        )
         result = (
             db.table("sessions")
             .insert({
@@ -138,9 +163,18 @@ async def _handle_call_start(message: dict) -> dict:
 async def _handle_call_end(message: dict) -> dict:
     db = get_service_client()
     call         = message.get("call", {})
-    metadata     = call.get("metadata", {})
+    metadata     = _extract_metadata(message)
     vapi_call_id = _get_vapi_call_id(message)
     ended_reason = message.get("endedReason", "unknown")
+
+    logger.info(
+        "[TRACE] _handle_call_end entered",
+        extra={
+            "vapi_call_id": vapi_call_id,
+            "ended_reason": ended_reason,
+            "metadata_keys": list(metadata.keys()) if isinstance(metadata, dict) else [],
+        },
+    )
 
     if not vapi_call_id:
         logger.warning(
@@ -158,38 +192,12 @@ async def _handle_call_end(message: dict) -> dict:
     )
     session = result.data
 
-    # Fallback lookup if VAPI sends a different call id on close.
     if not session:
-        fallback_user_id = metadata.get("user_id")
-        if fallback_user_id:
-            fallback_result = (
-                db.table("sessions")
-                .select("id, user_id, started_at, type, vapi_call_id")
-                .eq("user_id", fallback_user_id)
-                .eq("status", "active")
-                .order("started_at", desc=True)
-                .limit(1)
-                .execute()
-            )
-            rows = fallback_result.data or []
-            session = rows[0] if rows else None
-
-            if session:
-                logger.warning(
-                    "Call-end resolved via active-session fallback",
-                    extra={
-                        "incoming_vapi_call_id": vapi_call_id,
-                        "resolved_vapi_call_id": session.get("vapi_call_id"),
-                        "user_id": fallback_user_id,
-                    },
-                )
-
-    if not session:
-        logger.warning(
-            "Call-end session lookup failed",
+        logger.error(
+            "Call-end session lookup failed (strict mode: no fallback)",
             extra={"vapi_call_id": vapi_call_id},
         )
-        return {"status": "ok"}
+        return {"status": "error", "reason": "session_not_found", "vapi_call_id": vapi_call_id}
 
     session_id   = session["id"]
     ended_at     = datetime.now(timezone.utc)
@@ -211,12 +219,20 @@ async def _handle_call_end(message: dict) -> dict:
         "duration_seconds": duration_sec,
         **agg,
     }).eq("id", session_id).execute()
+    logger.info(
+        "[TRACE] session moved to processing on call-end",
+        extra={"session_id": session_id, "vapi_call_id": vapi_call_id, "duration_sec": duration_sec},
+    )
 
     # Clean up session state
     await clear_session_state(session_id)
 
     # Fire post-processing pipeline
     try:
+        logger.info(
+            "[TRACE] sending Inngest session.ended from call-end",
+            extra={"session_id": session_id, "vapi_call_id": vapi_call_id},
+        )
         await send_event("session.ended", {
             "session_id":       session_id,
             "user_id":          session["user_id"],
@@ -226,6 +242,26 @@ async def _handle_call_end(message: dict) -> dict:
             "vapi_call_id":     session.get("vapi_call_id") or vapi_call_id,
         })
     except Exception as e:
+        current = (
+            db.table("sessions")
+            .select("vapi_call_data")
+            .eq("id", session_id)
+            .maybe_single()
+            .execute()
+        )
+        call_data = (current.data or {}).get("vapi_call_data") or {}
+        if not isinstance(call_data, dict):
+            call_data = {"raw": str(call_data)}
+        call_data["report_enqueue_error"] = {
+            "message": str(e),
+            "time": datetime.now(timezone.utc).isoformat(),
+        }
+
+        db.table("sessions").update({
+            "status": "error",
+            "vapi_call_data": call_data,
+        }).eq("id", session_id).execute()
+
         logger.error(
             "Failed to enqueue session.ended",
             extra={"session_id": session_id, "error": str(e)},
@@ -342,24 +378,282 @@ async def _handle_transcript(message: dict) -> dict | None:
 
 
 async def _handle_status_update(message: dict) -> dict:
+    db = get_service_client()
+    vapi_call_id = _get_vapi_call_id(message)
+    status = message.get("status")
+    metadata = _extract_metadata(message)
+    user_id = metadata.get("user_id")
+    call = message.get("call", {}) if isinstance(message, dict) else {}
+    assistant_id = call.get("assistantId", "") if isinstance(call, dict) else ""
+
     logger.info(
         "VAPI status update",
         extra={
-            "status": message.get("status"),
+            "status": status,
             "event_type": message.get("type"),
-            "vapi_call_id": _get_vapi_call_id(message),
+            "vapi_call_id": vapi_call_id,
+            "metadata_keys": list(metadata.keys()) if isinstance(metadata, dict) else [],
         },
     )
+
+    # If call-start wasn't delivered, bootstrap session from in-progress status update.
+    if status == "in-progress" and vapi_call_id and user_id:
+        existing = (
+            db.table("sessions")
+            .select("id")
+            .eq("vapi_call_id", vapi_call_id)
+            .maybe_single()
+            .execute()
+        )
+        existing_row = existing.data if existing and existing.data else None
+        if not existing_row:
+            session_type = metadata.get("session_type") or _resolve_session_type(assistant_id)
+            try:
+                created = (
+                    db.table("sessions")
+                    .insert({
+                        "user_id": user_id,
+                        "type": session_type,
+                        "agent_type": f"{session_type}_agent",
+                        "vapi_call_id": vapi_call_id,
+                        "vapi_call_data": call if isinstance(call, dict) else {},
+                        "status": "active",
+                    })
+                    .execute()
+                )
+                created_rows = created.data if created and created.data else []
+                if created_rows:
+                    logger.warning(
+                        "Bootstrapped session from status-update",
+                        extra={"session_id": created_rows[0].get("id"), "vapi_call_id": vapi_call_id},
+                    )
+            except Exception as e:
+                logger.error(
+                    "Failed to bootstrap session from status-update",
+                    extra={"vapi_call_id": vapi_call_id, "error": str(e)},
+                )
+
     return {"status": "ok"}
 
 
 async def _handle_end_of_call_report(message: dict) -> dict:
+    db = get_service_client()
+    call = message.get("call", {})
+    metadata = _extract_metadata(message)
     vapi_call_id = _get_vapi_call_id(message)
     logger.info(
-        "End of call report received",
-        extra={"vapi_call_id": vapi_call_id},
+        "[TRACE] _handle_end_of_call_report entered",
+        extra={
+            "vapi_call_id": vapi_call_id,
+            "has_call": isinstance(call, dict),
+            "metadata_keys": list(metadata.keys()) if isinstance(metadata, dict) else [],
+        },
     )
-    return {"status": "ok"}
+
+    if not vapi_call_id:
+        logger.warning("End of call report missing vapi_call_id")
+        return {"status": "error", "reason": "missing_vapi_call_id"}
+
+    session_result = (
+        db.table("sessions")
+        .select("id, user_id, type, status, started_at, duration_seconds, vapi_call_data, vapi_call_id")
+        .eq("vapi_call_id", vapi_call_id)
+        .maybe_single()
+        .execute()
+    )
+    session = session_result.data if session_result else None
+
+    if not session:
+        session = _resolve_session_for_end_report(
+            db=db,
+            metadata=metadata,
+            vapi_call_id=vapi_call_id,
+        )
+        if session:
+            logger.warning(
+                "End-of-call-report resolved via fallback",
+                extra={"session_id": session.get("id"), "vapi_call_id": vapi_call_id},
+            )
+
+    if not session:
+        logger.error(
+            "End of call report could not resolve session (strict mode: no fallback)",
+            extra={"vapi_call_id": vapi_call_id},
+        )
+        return {"status": "error", "reason": "session_not_found", "vapi_call_id": vapi_call_id}
+
+    if not session.get("vapi_call_id") and vapi_call_id:
+        db.table("sessions").update({"vapi_call_id": vapi_call_id}).eq("id", session["id"]).execute()
+        session["vapi_call_id"] = vapi_call_id
+
+    summary = _extract_summary_payload(message)
+    transcript = _extract_transcript_payload(message)
+    recording_url = _extract_recording_url(message)
+    ended_reason = (
+        message.get("endedReason")
+        or call.get("endedReason")
+        or "unknown"
+    )
+
+    call_data = session.get("vapi_call_data") or {}
+    if not isinstance(call_data, dict):
+        call_data = {"raw": str(call_data)}
+
+    if isinstance(call, dict) and call:
+        call_data.update(call)
+
+    if isinstance(metadata, dict) and metadata:
+        existing_meta = call_data.get("metadata") if isinstance(call_data.get("metadata"), dict) else {}
+        call_data["metadata"] = {**existing_meta, **metadata}
+
+    call_data["end_of_call_report"] = {
+        "summary": summary,
+        "transcript": transcript,
+        "recording_url": recording_url,
+        "ended_reason": ended_reason,
+        "received_at": datetime.now(timezone.utc).isoformat(),
+        "message_type": message.get("type"),
+    }
+
+    ended_at = _parse_iso_datetime(call.get("endedAt"))
+    started_at = _parse_iso_datetime(session.get("started_at"))
+    duration_sec = session.get("duration_seconds")
+    if duration_sec is None:
+        duration_sec = int((ended_at - started_at).total_seconds()) if ended_at >= started_at else 0
+
+    previous_status = session.get("status")
+    update_payload = {
+        "vapi_call_data": call_data,
+        "ended_at": ended_at.isoformat(),
+        "duration_seconds": duration_sec,
+    }
+    if previous_status in (None, "active", "error"):
+        update_payload["status"] = "processing"
+
+    db.table("sessions").update(update_payload).eq("id", session["id"]).execute()
+    logger.info(
+        "[TRACE] end-of-call-report persisted to session",
+        extra={"session_id": session["id"], "vapi_call_id": vapi_call_id, "previous_status": previous_status},
+    )
+
+    report_exists = (
+        db.table("session_reports")
+        .select("id")
+        .eq("session_id", session["id"])
+        .maybe_single()
+        .execute()
+    )
+    report_exists = report_exists.data if report_exists else None
+
+    should_enqueue = (
+        not report_exists
+        and (session.get("type") in ("tutor", "ielts"))
+        and (previous_status in ("active", "error", "processing"))
+    )
+
+    enqueue_status = "not_needed"
+    if should_enqueue:
+        try:
+            logger.info(
+                "[TRACE] sending Inngest session.ended from end-of-call-report",
+                extra={"session_id": session["id"], "vapi_call_id": vapi_call_id},
+            )
+            await send_event("session.ended", {
+                "session_id": session["id"],
+                "user_id": session["user_id"],
+                "session_type": session["type"],
+                "ended_reason": ended_reason,
+                "duration_seconds": duration_sec,
+                "vapi_call_id": session.get("vapi_call_id") or vapi_call_id,
+            })
+            enqueue_status = "queued"
+        except Exception as e:
+            call_data["report_enqueue_error"] = {
+                "message": str(e),
+                "time": datetime.now(timezone.utc).isoformat(),
+            }
+            db.table("sessions").update({
+                "status": "error",
+                "vapi_call_data": call_data,
+            }).eq("id", session["id"]).execute()
+
+            enqueue_status = "failed"
+            logger.error(
+                "Failed to enqueue session.ended from end-of-call-report",
+                extra={"session_id": session["id"], "error": str(e)},
+            )
+
+    logger.info(
+        "End of call report received",
+        extra={
+            "vapi_call_id": vapi_call_id,
+            "session_id": session["id"],
+            "summary_len": len(summary),
+            "transcript_len": len(transcript),
+            "enqueue_status": enqueue_status,
+        },
+    )
+    return {"status": "ok", "session_id": session["id"], "enqueue_status": enqueue_status}
+
+
+def _extract_summary_payload(payload: dict) -> str:
+    call = payload.get("call", {}) if isinstance(payload, dict) else {}
+    analysis = call.get("analysis", {}) if isinstance(call, dict) else {}
+    artifact = call.get("artifact", {}) if isinstance(call, dict) else {}
+
+    summary = (
+        payload.get("summary")
+        or payload.get("summaryText")
+        or payload.get("report")
+        or payload.get("analysis")
+        or analysis.get("summary")
+        or analysis.get("summaryText")
+        or payload.get("artifact", {}).get("summary")
+        or artifact.get("summary")
+        or payload.get("artifact", {}).get("transcript")
+        or artifact.get("transcript")
+    )
+
+    if summary is None:
+        return ""
+    if isinstance(summary, str):
+        return summary.strip()
+
+    try:
+        return json.dumps(summary, ensure_ascii=True)
+    except Exception:
+        return str(summary)
+
+
+def _extract_transcript_payload(payload: dict) -> str:
+    call = payload.get("call", {}) if isinstance(payload, dict) else {}
+    artifact = call.get("artifact", {}) if isinstance(call, dict) else {}
+    transcript = (
+        payload.get("transcript")
+        or payload.get("artifact", {}).get("transcript")
+        or artifact.get("transcript")
+    )
+    if transcript is None:
+        return ""
+    if isinstance(transcript, str):
+        return transcript.strip()
+    try:
+        return json.dumps(transcript, ensure_ascii=True)
+    except Exception:
+        return str(transcript)
+
+
+def _extract_recording_url(payload: dict) -> str | None:
+    call = payload.get("call", {}) if isinstance(payload, dict) else {}
+    artifact = call.get("artifact", {}) if isinstance(call, dict) else {}
+    recording_url = (
+        payload.get("recordingUrl")
+        or payload.get("artifact", {}).get("recordingUrl")
+        or artifact.get("recordingUrl")
+    )
+    if recording_url is None:
+        return None
+    return str(recording_url)
 
 
 def _resolve_session_type(assistant_id: str) -> str:
@@ -388,3 +682,71 @@ def _compute_aggregate_scores(scores: list[dict]) -> dict:
         "avg_grammar":       avg("grammar"),
         "avg_vocabulary":    avg("vocabulary"),
     }
+
+
+def _extract_metadata(message: dict) -> dict:
+    if not isinstance(message, dict):
+        return {}
+
+    call = message.get("call", {})
+    if not isinstance(call, dict):
+        call = {}
+
+    metadata: dict = {}
+    candidates = [
+        message.get("metadata"),
+        call.get("metadata"),
+        message.get("assistantOverrides", {}).get("metadata") if isinstance(message.get("assistantOverrides"), dict) else None,
+        call.get("assistantOverrides", {}).get("metadata") if isinstance(call.get("assistantOverrides"), dict) else None,
+    ]
+
+    for candidate in candidates:
+        if isinstance(candidate, dict):
+            metadata.update(candidate)
+
+    return metadata
+
+
+def _resolve_session_for_end_report(db, metadata: dict, vapi_call_id: str) -> dict | None:
+    route_session_id = metadata.get("route_session_id") if isinstance(metadata, dict) else None
+    if route_session_id:
+        by_route = (
+            db.table("sessions")
+            .select("id, user_id, type, status, started_at, duration_seconds, vapi_call_data, vapi_call_id")
+            .contains("vapi_call_data", {"metadata": {"route_session_id": route_session_id}})
+            .order("started_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        route_rows = by_route.data or []
+        if route_rows:
+            return route_rows[0]
+
+    user_id = metadata.get("user_id") if isinstance(metadata, dict) else None
+    if user_id:
+        by_user = (
+            db.table("sessions")
+            .select("id, user_id, type, status, started_at, duration_seconds, vapi_call_data, vapi_call_id")
+            .eq("user_id", user_id)
+            .order("started_at", desc=True)
+            .limit(5)
+            .execute()
+        )
+        user_rows = by_user.data or []
+        if user_rows:
+            for row in user_rows:
+                if row.get("status") in ("active", "processing", "error"):
+                    return row
+
+    # Last resort: attempt exact route id as primary key if frontend path id was a real session id.
+    if route_session_id:
+        by_id = (
+            db.table("sessions")
+            .select("id, user_id, type, status, started_at, duration_seconds, vapi_call_data, vapi_call_id")
+            .eq("id", route_session_id)
+            .maybe_single()
+            .execute()
+        )
+        return by_id.data if by_id else None
+
+    return None

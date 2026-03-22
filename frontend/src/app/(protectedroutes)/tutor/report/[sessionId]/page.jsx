@@ -1,6 +1,7 @@
 "use client"
 
-import { use } from 'react'
+import { use, useEffect } from 'react'
+import { useSearchParams } from 'next/navigation'
 import ReportTopbar from '@/components/report/ReportTopbar'
 import ReportDocument from '@/components/report/ReportDocument'
 import DashboardSidebar from '@/components/protectroutes/SideBar'
@@ -70,7 +71,22 @@ function mapReport(raw, sessionId) {
 
 export default function TutorReportPage({ params }) {
   const { sessionId } = use(params)
-  const { report, isLoading, isGenerating, isError, error } = useSessionReport(sessionId)
+  const searchParams = useSearchParams()
+  const vapiCallId = searchParams.get('call_id')
+  const { report, resolvedSessionId, isLoading, isGenerating, isError, error } = useSessionReport(sessionId, vapiCallId)
+
+  useEffect(() => {
+    console.info('[REPORT_UI] page state', {
+      sessionId,
+      vapiCallId,
+      resolvedSessionId,
+      isLoading,
+      isGenerating,
+      isError,
+      hasReport: Boolean(report),
+      error: error?.message,
+    })
+  }, [sessionId, vapiCallId, resolvedSessionId, isLoading, isGenerating, isError, report, error])
 
   if (isGenerating) {
     return (

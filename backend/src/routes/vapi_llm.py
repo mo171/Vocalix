@@ -7,16 +7,44 @@ Vapi may POST to either:
 
 Always keep both handlers in sync — they delegate to the same logic.
 """
-from fastapi import APIRouter, Request
+import os
+import json
+from datetime import datetime, timezone
+from fastapi import APIRouter, Request, HTTPException, Header
 
 from src.agents.tutor_agent import run_tutor_turn
 from src.agents.friendly_agent import run_friendly_turn
 from src.services.vapi.session_state import get_session_state, set_session_state
 from src.lib.supabase import get_service_client
 from src.lib.logger import get_logger
+from src.lib.inngest import send_event
 
 logger = get_logger(__name__)
 router = APIRouter()
+
+END_CALL_SUMMARY_FUNCTION_DESCRIPTION = {
+    "name": "end-call-summary",
+    "description": (
+        "Stores VAPI end-of-call summary for a completed tutor/IELTS session. "
+        "The backend saves this summary for report generation context and retries the "
+        "Inngest report pipeline only when previous enqueue failed."
+    ),
+    "input_schema": {
+        "type": "object",
+        "required": ["call_id", "summary"],
+        "properties": {
+            "call_id": {"type": "string", "description": "VAPI call id"},
+            "summary": {
+                "description": "End-of-call summary text or JSON object",
+                "oneOf": [{"type": "string"}, {"type": "object"}, {"type": "array"}],
+            },
+            "metadata": {
+                "type": "object",
+                "description": "Optional VAPI call metadata (user_id, session_type)",
+            },
+        },
+    },
+}
 
 
 @router.post("/llm")
@@ -77,7 +105,15 @@ async def process_vapi_llm_body(body: dict) -> dict:
 
     session = session_result.data
     if not session:
-        # call-start webhook may not have run yet, or call id mismatch
+        session = await _create_session_from_llm_call(
+            db=db,
+            vapi_call_id=vapi_call_id,
+            call=call,
+            metadata=metadata,
+            fallback_user_id=user_id,
+        )
+    if not session:
+        # call-start webhook may not have run yet, or metadata is incomplete.
         return _stream_response("Hi! I'm Aria, your English tutor. How are you feeling today?")
 
     session_id = session["id"]
@@ -136,6 +172,189 @@ async def process_vapi_llm_body(body: dict) -> dict:
     return _stream_response(response_text)
 
 
+async def _create_session_from_llm_call(
+    db,
+    vapi_call_id: str,
+    call: dict,
+    metadata: dict,
+    fallback_user_id: str | None,
+) -> dict | None:
+    """
+    Create a session lazily from Custom LLM payload when call-start webhook was missed.
+    Idempotent: on duplicate insert, fetches the existing row by vapi_call_id.
+    """
+    user_id = metadata.get("user_id") or metadata.get("userId") or fallback_user_id
+    if not user_id:
+        logger.warning(
+            "Cannot bootstrap session from LLM payload without user_id",
+            extra={"vapi_call_id": vapi_call_id},
+        )
+        return None
+
+    session_type = metadata.get("session_type") or _resolve_session_type_from_call(call)
+    if session_type not in {"tutor", "friendly", "ielts", "workbench"}:
+        session_type = "friendly"
+
+    payload = {
+        "user_id": user_id,
+        "type": session_type,
+        "agent_type": f"{session_type}_agent",
+        "vapi_call_id": vapi_call_id,
+        "vapi_call_data": call,
+        "status": "active",
+    }
+
+    try:
+        inserted = (
+            db.table("sessions")
+            .insert(payload)
+            .execute()
+        )
+        rows = inserted.data or []
+        if rows:
+            logger.info(
+                "Session bootstrapped from LLM payload",
+                extra={"session_id": rows[0].get("id"), "vapi_call_id": vapi_call_id},
+            )
+            return {
+                "id": rows[0]["id"],
+                "user_id": rows[0]["user_id"],
+                "type": rows[0]["type"],
+            }
+    except Exception as e:
+        logger.warning(
+            "Session bootstrap insert failed, attempting lookup",
+            extra={"vapi_call_id": vapi_call_id, "error": str(e)},
+        )
+
+    existing = (
+        db.table("sessions")
+        .select("id, user_id, type")
+        .eq("vapi_call_id", vapi_call_id)
+        .maybe_single()
+        .execute()
+    )
+    return existing.data
+
+
+def _resolve_session_type_from_call(call: dict) -> str:
+    assistant_id = str((call or {}).get("assistantId") or "").lower()
+    if "tutor" in assistant_id:
+        return "tutor"
+    if "ielts" in assistant_id:
+        return "ielts"
+    if "friendly" in assistant_id or "chat" in assistant_id or "buddy" in assistant_id:
+        return "friendly"
+    return "friendly"
+
+
+@router.get("/functions/end-call-summary/description")
+async def get_end_call_summary_function_description():
+    """VAPI Custom Function description payload for dashboard configuration."""
+    return END_CALL_SUMMARY_FUNCTION_DESCRIPTION
+
+
+@router.post("/functions/end-call-summary")
+async def vapi_end_call_summary(
+    request: Request,
+    x_vapi_secret: str | None = Header(default=None),
+):
+    """
+    VAPI Custom Function endpoint.
+
+    Expected payload:
+    {
+      "call_id": "<vapi-call-id>",
+      "summary": "..." | {...},
+      "metadata": {"user_id": "...", "session_type": "tutor|ielts|friendly"}
+    }
+    """
+    raw_body = await request.body()
+    if not _verify_vapi_signature(raw_body, x_vapi_secret):
+        raise HTTPException(status_code=401, detail="Invalid signature")
+
+    body = await request.json()
+    call_id = _extract_vapi_call_id(body) or body.get("call_id") or body.get("callId")
+    summary_value = (
+        body.get("summary")
+        or body.get("summaryText")
+        or (body.get("input") or {}).get("summary")
+    )
+
+    if not call_id:
+        raise HTTPException(status_code=400, detail="Missing call_id")
+    if summary_value is None:
+        raise HTTPException(status_code=400, detail="Missing summary")
+
+    summary = _normalize_summary(summary_value)
+    db = get_service_client()
+    session_result = (
+        db.table("sessions")
+        .select("id, user_id, type, status, ended_at, duration_seconds, vapi_call_id, vapi_call_data")
+        .eq("vapi_call_id", call_id)
+        .maybe_single()
+        .execute()
+    )
+    session = session_result.data
+    if not session:
+        logger.warning("VAPI summary endpoint session not found", extra={"call_id": call_id})
+        return {
+            "status": "ignored",
+            "reason": "session_not_found",
+            "call_id": call_id,
+        }
+
+    call_data = session.get("vapi_call_data") or {}
+    if not isinstance(call_data, dict):
+        call_data = {"raw": str(call_data)}
+    call_data["end_of_call_report"] = {
+        "summary": summary,
+        "received_at": datetime.now(timezone.utc).isoformat(),
+        "source": "vapi_function",
+    }
+
+    db.table("sessions").update({
+        "vapi_call_data": call_data,
+    }).eq("id", session["id"]).execute()
+
+    requeue_status = "not_needed"
+    if session.get("status") == "error" and session.get("type") in ("tutor", "ielts"):
+        report_exists = (
+            db.table("session_reports")
+            .select("id")
+            .eq("session_id", session["id"])
+            .maybe_single()
+            .execute()
+        ).data
+
+        if not report_exists:
+            try:
+                await send_event("session.ended", {
+                    "session_id": session["id"],
+                    "user_id": session["user_id"],
+                    "session_type": session.get("type"),
+                    "ended_reason": "summary_retry",
+                    "duration_seconds": session.get("duration_seconds") or 0,
+                    "vapi_call_id": session.get("vapi_call_id") or call_id,
+                })
+                db.table("sessions").update({"status": "processing"}).eq("id", session["id"]).execute()
+                requeue_status = "queued"
+            except Exception as exc:
+                logger.error(
+                    "Failed to requeue session.ended after summary ingestion",
+                    extra={"session_id": session["id"], "error": str(exc)},
+                )
+                requeue_status = "failed"
+
+    return {
+        "status": "ok",
+        "call_id": call_id,
+        "session_id": session["id"],
+        "summary_len": len(summary),
+        "report_requeue": requeue_status,
+    }
+
+
 def _extract_call_object(body: dict) -> dict:
     call = body.get("call")
     if isinstance(call, dict):
@@ -177,3 +396,21 @@ def _stream_response(text: str) -> dict:
             }
         ],
     }
+
+
+def _verify_vapi_signature(_payload: bytes, secret: str | None) -> bool:
+    if os.environ.get("ENV", "development") == "development":
+        return True
+    expected = os.environ.get("VAPI_WEBHOOK_SECRET")
+    if not expected or not secret:
+        return True
+    return expected == secret
+
+
+def _normalize_summary(summary: object) -> str:
+    if isinstance(summary, str):
+        return summary.strip()
+    try:
+        return json.dumps(summary, ensure_ascii=True)
+    except Exception:
+        return str(summary)

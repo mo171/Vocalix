@@ -9,6 +9,65 @@
 
 Do **not** point both at the same path: the webhook expects event payloads (`message.type`), the LLM endpoint expects OpenAI-style `messages` + `call`.
 
+## VAPI Custom Function: End-Call Summary
+
+Use this when VAPI provides a post-call summary and you want backend reports to consume it.
+
+| Purpose | Your URL | Method |
+|--------|----------|--------|
+| Store end-call summary for report generation | `POST /vapi/functions/end-call-summary` | `POST` |
+
+Optional helper endpoint:
+
+| Purpose | Your URL | Method |
+|--------|----------|--------|
+| Fetch function description schema | `GET /vapi/functions/end-call-summary/description` | `GET` |
+
+### Function description (copy-paste)
+
+Name: `end-call-summary`
+
+Description:
+`Stores VAPI end-of-call summary for a completed tutor/IELTS session. The backend saves this summary for report generation context and retries the Inngest report pipeline only when previous enqueue failed.`
+
+Input fields:
+- `call_id` (string, required): VAPI call id
+- `summary` (string or object, required): end-of-call summary content
+- `metadata` (object, optional): extra call metadata (`user_id`, `session_type`)
+
+### Request example
+
+```json
+{
+  "call_id": "call_123",
+  "summary": {
+    "highlights": ["Spoke confidently on daily routine"],
+    "errors": ["Past tense inconsistency"]
+  },
+  "metadata": {
+    "user_id": "3a919de4-76dd-4d0f-bf2f-9e4427f5f4cf",
+    "session_type": "tutor"
+  }
+}
+```
+
+### Response example
+
+```json
+{
+  "status": "ok",
+  "call_id": "call_123",
+  "session_id": "c66be13f-69a8-4f95-9e2f-75757de8ef54",
+  "summary_len": 122,
+  "report_requeue": "not_needed"
+}
+```
+
+`report_requeue` values:
+- `not_needed`: session was already healthy or not eligible for requeue
+- `queued`: session was in `report_enqueue_failed` and pipeline was requeued
+- `failed`: requeue was attempted but event send failed
+
 ## Environment
 
 - `VAPI_WEBHOOK_SECRET` — optional; must match the `x-vapi-secret` header Vapi sends to `/vapi/webhook`.
@@ -21,6 +80,7 @@ Do **not** point both at the same path: the webhook expects event payloads (`mes
 1. **Server messages** for the assistant (or org) include **call-start** and **call-end**, or `sessions` rows will never be created/closed.
 2. **Metadata** from the client must include `user_id` (required on `call-start`).
 3. **session_type**: `tutor` vs `friendly` selects `run_tutor_turn` vs `run_friendly_turn` on the LLM path (also stored on `sessions.type`).
+4. If you use VAPI post-call analysis, wire custom function call to `POST /vapi/functions/end-call-summary`.
 
 ## Frontend assistants
 

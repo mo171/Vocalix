@@ -80,3 +80,18 @@ class VAPIResponsePayload(BaseModel):
     assistant_message: str
     correction: str | None = None
     explanation: str | None = None
+
+
+class VAPIEndCallSummaryPayload(BaseModel):
+    """Payload for POST /vapi/functions/end-call-summary."""
+    call_id: str
+    summary: Any
+    metadata: dict[str, Any] | None = None
+
+
+class VAPIEndCallSummaryResponse(BaseModel):
+    status: str
+    call_id: str
+    session_id: str | None = None
+    summary_len: int = 0
+    report_requeue: str | None = None

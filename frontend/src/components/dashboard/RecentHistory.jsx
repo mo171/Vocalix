@@ -44,9 +44,9 @@ export default function RecentHistory({ sessions = [], onViewSession }) {
       </h3>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {history.map((h) => (
+        {history.map((h, index) => (
           <div
-            key={h.title}
+            key={h.id || `recent-history-${index}-${h.title}`}
             className="flex items-center justify-between rounded-xl p-4 transition-transform duration-200 hover:-translate-y-0.5"
             style={{ background: '#ffffff', boxShadow: '0 1px 8px 0 rgba(74,64,224,0.05)' }}
           >

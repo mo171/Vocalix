@@ -18,6 +18,7 @@ function TutorSessionInner({ sessionId, user }) {
   const [agentSpeaking, setAgentSpeaking] = useState(false)
   const [userSpeaking, setUserSpeaking] = useState(false)
   const [transcript, setTranscript] = useState(null)
+  const [vapiCallId, setVapiCallId] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -26,21 +27,45 @@ function TutorSessionInner({ sessionId, user }) {
     vapiRef.current = vapi
 
     const onError = (error) => {
-      console.error('VAPI error:', error)
+      console.error('❌ [VAPI][Tutor] error', error)
       if (!cancelled) setConnectionError(error?.message || 'Voice connection error.')
     }
-    const onCallStart = () => {
+    const onCallStart = (payload) => {
+      console.log('📞 [VAPI][Tutor] call-start payload', payload)
+      const callId = payload?.call?.id || payload?.id || null
+      if (callId) {
+        setVapiCallId(callId)
+        console.info('✅ [VAPI][Tutor] call started', { callId, sessionId })
+      }
       if (!cancelled) setSessionReady(true)
     }
-    const onCallEnd = () => {
+    const onCallEnd = (payload) => {
+      console.log('🛑 [VAPI][Tutor] call-end payload', payload)
+      const endingCallId = payload?.call?.id || payload?.id || vapiCallId || null
+      console.info('ℹ️ [VAPI][Tutor] redirecting to report', {
+        routeSessionId: sessionId,
+        vapiCallId: endingCallId,
+      })
       setSessionReady(false)
-      router.push(`/tutor/report/${sessionId}`)
+      if (endingCallId) {
+        router.push(`/tutor/report/${sessionId}?call_id=${encodeURIComponent(endingCallId)}`)
+      } else {
+        router.push(`/tutor/report/${sessionId}`)
+      }
     }
     const onSpeechStart = () => setAgentSpeaking(true)
     const onSpeechEnd = () => setAgentSpeaking(false)
     const onMessage = (msg) => {
+      console.log('📨 [VAPI][Tutor] message payload', msg)
       if (msg?.type === 'transcript' && msg?.role === 'user') {
         setUserSpeaking(msg.transcriptType === 'partial')
+      }
+      if (msg?.type === 'status-update') {
+        const callId = msg?.call?.id || msg?.callId || null
+        if (callId) {
+          setVapiCallId(callId)
+          console.info('ℹ️ [VAPI][Tutor] status update', { callId, status: msg?.status })
+        }
       }
       if (msg?.type === 'correction' && msg?.correction) {
         setTranscript({
@@ -71,7 +96,7 @@ function TutorSessionInner({ sessionId, user }) {
           },
         })
       } catch (err) {
-        console.error('Mic or VAPI error:', err)
+        console.error('❌ [VAPI][Tutor] mic or start error', err)
         if (!cancelled) {
           setConnectionError(err?.message || 'Microphone or call setup failed.')
         }

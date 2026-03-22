@@ -32,13 +32,15 @@ async def generate_session_report(
         db.table("sessions")
         .select(
             "avg_pronunciation, avg_fluency, avg_grammar, "
-            "avg_vocabulary, duration_seconds, type"
+            "avg_vocabulary, duration_seconds, type, vapi_call_data"
         )
         .eq("id", session_id)
         .single()
         .execute()
     )
     session = session_result.data
+    vapi_summary = _extract_vapi_summary(session.get("vapi_call_data"))
+    vapi_transcript = _extract_vapi_transcript(session.get("vapi_call_data"))
 
     # 2. Reconstruct transcript from user turns
     turns_result = (
@@ -55,6 +57,7 @@ async def generate_session_report(
         for t in user_turns
         if t.get("text")
     )
+    merged_transcript = transcript or vapi_transcript
 
     # 3. Fetch corrections
     corrections_result = (
@@ -88,8 +91,9 @@ async def generate_session_report(
         avg_fluency=session.get("avg_fluency") or 70.0,
         avg_grammar=session.get("avg_grammar") or 70.0,
         avg_vocabulary=session.get("avg_vocabulary") or 70.0,
-        transcript=transcript or "No transcript available",
+        transcript=merged_transcript or "No transcript available",
         corrections=corrections_str,
+        vapi_summary=vapi_summary,
     )
 
     messages = [
@@ -174,3 +178,37 @@ def _fallback_report(session: dict) -> dict:
         },
         "summary": "Session completed successfully.",
     }
+
+
+def _extract_vapi_summary(vapi_call_data: object) -> str:
+    if not isinstance(vapi_call_data, dict):
+        return "No end-call summary provided"
+
+    report = vapi_call_data.get("end_of_call_report")
+    if not isinstance(report, dict):
+        return "No end-call summary provided"
+
+    summary = report.get("summary")
+    if summary is None:
+        return "No end-call summary provided"
+    if isinstance(summary, str):
+        cleaned = summary.strip()
+        return cleaned or "No end-call summary provided"
+
+    return str(summary)
+
+
+def _extract_vapi_transcript(vapi_call_data: object) -> str:
+    if not isinstance(vapi_call_data, dict):
+        return ""
+
+    report = vapi_call_data.get("end_of_call_report")
+    if not isinstance(report, dict):
+        return ""
+
+    transcript = report.get("transcript")
+    if transcript is None:
+        return ""
+    if isinstance(transcript, str):
+        return transcript.strip()
+    return str(transcript)

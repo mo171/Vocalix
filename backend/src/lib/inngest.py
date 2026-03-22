@@ -1,5 +1,5 @@
 import os
-from inngest import Inngest
+from inngest import Inngest, Event
 from src.lib.logger import get_logger
 
 logger = get_logger(__name__)
@@ -19,5 +19,5 @@ async def send_event(name: str, data: dict) -> None:
         session.ended        → post_session_pipeline
         task.completed       → xp_award_pipeline
     """
-    await inngest_client.send({"name": name, "data": data})
+    await inngest_client.send(Event(name=name, data=data))
     logger.info("Inngest event fired", extra={"event": name})

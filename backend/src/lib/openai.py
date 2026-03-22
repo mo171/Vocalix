@@ -48,7 +48,7 @@ def get_embeddings() -> OpenAIEmbeddings:
     Produces 1536-dim vectors — matches pgvector VECTOR(1536) column.
     """
     return OpenAIEmbeddings(
-        model="text-embedding-3-large",
+        model="text-embedding-3-small",
         api_key=os.environ["OPENAI_API_KEY"],
     )
 

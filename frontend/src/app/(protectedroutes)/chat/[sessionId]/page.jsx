@@ -20,6 +20,7 @@ function ChatSessionInner({ sessionId, user }) {
   const [agentSpeaking, setAgentSpeaking] = useState(false)
   const [userSpeaking, setUserSpeaking] = useState(false)
   const [transcript, setTranscript] = useState(null)
+  const [, setVapiCallId] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -28,21 +29,36 @@ function ChatSessionInner({ sessionId, user }) {
     vapiRef.current = vapi
 
     const onError = (error) => {
-      console.error('VAPI error:', error)
+      console.error('❌ [VAPI][Chat] error', error)
       if (!cancelled) setConnectionError(error?.message || 'Voice connection error.')
     }
-    const onCallStart = () => {
+    const onCallStart = (payload) => {
+      console.log('📞 [VAPI][Chat] call-start payload', payload)
+      const callId = payload?.call?.id || payload?.id || null
+      if (callId) {
+        setVapiCallId(callId)
+        console.info('✅ [VAPI][Chat] call started', { callId, sessionId })
+      }
       if (!cancelled) setSessionReady(true)
     }
-    const onCallEnd = () => {
+    const onCallEnd = (payload) => {
+      console.log('🛑 [VAPI][Chat] call-end payload', payload)
       setSessionReady(false)
       router.push('/chat/new')
     }
     const onSpeechStart = () => setAgentSpeaking(true)
     const onSpeechEnd = () => setAgentSpeaking(false)
     const onMessage = (msg) => {
+      console.log('📨 [VAPI][Chat] message payload', msg)
       if (msg?.type === 'transcript' && msg?.role === 'user') {
         setUserSpeaking(msg.transcriptType === 'partial')
+      }
+      if (msg?.type === 'status-update') {
+        const callId = msg?.call?.id || msg?.callId || null
+        if (callId) {
+          setVapiCallId(callId)
+          console.info('ℹ️ [VAPI][Chat] status update', { callId, status: msg?.status })
+        }
       }
       if (msg?.type === 'correction' && msg?.correction) {
         setTranscript({
@@ -73,7 +89,7 @@ function ChatSessionInner({ sessionId, user }) {
           },
         })
       } catch (err) {
-        console.error('Mic or VAPI error:', err)
+        console.error('❌ [VAPI][Chat] mic or start error', err)
         if (!cancelled) {
           setConnectionError(err?.message || 'Microphone or call setup failed.')
         }

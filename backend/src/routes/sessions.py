@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from src.models.session import (
     SessionStartRequest,
     SessionStartResponse,
@@ -13,6 +13,74 @@ from datetime import datetime, timezone
 
 logger = get_logger(__name__)
 router = APIRouter()
+
+
+@router.get("/resolve")
+async def resolve_session(
+    route_session_id: str | None = Query(default=None),
+    vapi_call_id: str | None = Query(default=None),
+):
+    """
+    Resolve frontend/local route id (and optional vapi_call_id) to canonical DB session id.
+    """
+    db = get_service_client()
+
+    resolved_session_id = None
+
+    # 1) Prefer direct resolution by VAPI call id when available.
+    if vapi_call_id:
+        by_call = (
+            db.table("sessions")
+            .select("id")
+            .eq("vapi_call_id", vapi_call_id)
+            .order("started_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        rows = by_call.data if by_call and by_call.data else []
+        if rows:
+            resolved_session_id = rows[0].get("id")
+
+    # 2) Route id may already be canonical session id.
+    if not resolved_session_id and route_session_id:
+        direct = (
+            db.table("sessions")
+            .select("id")
+            .eq("id", route_session_id)
+            .maybe_single()
+            .execute()
+        )
+        if direct and direct.data:
+            resolved_session_id = direct.data.get("id")
+
+    # 3) Fallback: route id stored in VAPI metadata.
+    if not resolved_session_id and route_session_id:
+        by_route = (
+            db.table("sessions")
+            .select("id")
+            .contains("vapi_call_data", {"metadata": {"route_session_id": route_session_id}})
+            .order("started_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        route_rows = by_route.data if by_route and by_route.data else []
+        if route_rows:
+            resolved_session_id = route_rows[0].get("id")
+
+    logger.info(
+        "[SESSION_RESOLVE] resolve request processed",
+        extra={
+            "route_session_id": route_session_id,
+            "vapi_call_id": vapi_call_id,
+            "resolved_session_id": resolved_session_id,
+        },
+    )
+
+    return {
+        "route_session_id": route_session_id,
+        "vapi_call_id": vapi_call_id,
+        "resolved_session_id": resolved_session_id,
+    }
 
 
 @router.post("/start", response_model=SessionStartResponse)

@@ -60,6 +60,9 @@ Session Duration: {duration_seconds} seconds
 
 ## Corrections Made:
 {corrections}
+
+## VAPI End-Call Summary:
+{vapi_summary}
 """.strip()
 
 
@@ -72,6 +75,7 @@ def build_report_prompt(
     avg_vocabulary: float,
     transcript: str,
     corrections: str,
+    vapi_summary: str,
 ) -> str:
     return REPORT_GEN_PROMPT_WITH_CONTEXT.format(
         base_prompt=REPORT_GEN_PROMPT,
@@ -83,4 +87,5 @@ def build_report_prompt(
         avg_vocabulary=avg_vocabulary,
         transcript=transcript,
         corrections=corrections,
+        vapi_summary=vapi_summary or "No end-call summary provided",
     )

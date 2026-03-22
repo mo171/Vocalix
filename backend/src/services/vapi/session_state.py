@@ -18,21 +18,42 @@ async def set_session_state(session_id: str, state: dict) -> None:
     db = get_service_client()
 
     # Fetch existing vapi_call_data
-    result = (
-        db.table("sessions")
-        .select("vapi_call_data")
-        .eq("id", session_id)
-        .single()
-        .execute()
-    )
+    try:
+        result = (
+            db.table("sessions")
+            .select("vapi_call_data")
+            .eq("id", session_id)
+            .maybe_single()
+            .execute()
+        )
+    except Exception as e:
+        logger.error(
+            "Failed reading session before state save",
+            extra={"session_id": session_id, "error": str(e)},
+        )
+        return
+    if not result.data:
+        logger.warning(
+            "Cannot save session state: session not found",
+            extra={"session_id": session_id},
+        )
+        return
+
     existing = result.data.get("vapi_call_data") or {}
 
     # Merge runtime state
     existing["runtime_state"] = state
 
-    db.table("sessions").update(
-        {"vapi_call_data": existing}
-    ).eq("id", session_id).execute()
+    try:
+        db.table("sessions").update(
+            {"vapi_call_data": existing}
+        ).eq("id", session_id).execute()
+    except Exception as e:
+        logger.error(
+            "Failed writing session runtime state",
+            extra={"session_id": session_id, "error": str(e)},
+        )
+        return
 
     logger.info(
         "Session state saved",
@@ -47,13 +68,20 @@ async def get_session_state(session_id: str) -> dict | None:
     """
     db = get_service_client()
 
-    result = (
-        db.table("sessions")
-        .select("vapi_call_data")
-        .eq("id", session_id)
-        .maybe_single()
-        .execute()
-    )
+    try:
+        result = (
+            db.table("sessions")
+            .select("vapi_call_data")
+            .eq("id", session_id)
+            .maybe_single()
+            .execute()
+        )
+    except Exception as e:
+        logger.error(
+            "Failed reading session runtime state",
+            extra={"session_id": session_id, "error": str(e)},
+        )
+        return None
 
     if not result.data:
         return None
@@ -69,16 +97,36 @@ async def clear_session_state(session_id: str) -> None:
     """
     db = get_service_client()
 
-    result = (
-        db.table("sessions")
-        .select("vapi_call_data")
-        .eq("id", session_id)
-        .single()
-        .execute()
-    )
+    try:
+        result = (
+            db.table("sessions")
+            .select("vapi_call_data")
+            .eq("id", session_id)
+            .maybe_single()
+            .execute()
+        )
+    except Exception as e:
+        logger.error(
+            "Failed reading session before state clear",
+            extra={"session_id": session_id, "error": str(e)},
+        )
+        return
+    if not result.data:
+        logger.warning(
+            "Cannot clear session state: session not found",
+            extra={"session_id": session_id},
+        )
+        return
+
     existing = result.data.get("vapi_call_data") or {}
     existing.pop("runtime_state", None)
 
-    db.table("sessions").update(
-        {"vapi_call_data": existing}
-    ).eq("id", session_id).execute()
+    try:
+        db.table("sessions").update(
+            {"vapi_call_data": existing}
+        ).eq("id", session_id).execute()
+    except Exception as e:
+        logger.error(
+            "Failed clearing session runtime state",
+            extra={"session_id": session_id, "error": str(e)},
+        )

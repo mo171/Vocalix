@@ -24,7 +24,7 @@ export default function TutorPage() {
       return crypto.randomUUID()
     },
     onSuccess: (localSessionId) => {
-      router.push(`/tutor/session/${localSessionId}`)
+      router.push(`/tutor/${localSessionId}`)
     },
   })
 

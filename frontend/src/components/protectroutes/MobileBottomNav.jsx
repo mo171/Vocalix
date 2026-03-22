@@ -7,7 +7,7 @@ import { BarChart3, GraduationCap, LayoutGrid, MessageCircleMore, UserRound } fr
 const items = [
   { label: 'Home', href: '/dashboard', Icon: LayoutGrid },
   { label: 'Tutor', href: '/tutor', Icon: GraduationCap },
-  { label: 'Chat', href: '/chat/session/new', Icon: MessageCircleMore },
+  { label: 'Chat', href: '/chat/new', Icon: MessageCircleMore },
   { label: 'Progress', href: '/progress', Icon: BarChart3 },
   { label: 'Profile', href: '/profile', Icon: UserRound },
 ]
@@ -22,9 +22,9 @@ export default function MobileBottomNav() {
     >
       <div className="mx-auto grid max-w-140 grid-cols-5 gap-1">
         {items.map((item) => {
-          const chatRoute = item.href.startsWith('/chat/session/')
+          const chatRoute = item.href.startsWith('/chat/')
           const active =
-            (chatRoute && pathname.startsWith('/chat/session/')) ||
+            (chatRoute && pathname.startsWith('/chat/')) ||
             pathname === item.href ||
             pathname.includes(`${item.href}/`) ||
             pathname.includes(item.href)

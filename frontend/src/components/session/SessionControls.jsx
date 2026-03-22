@@ -73,6 +73,7 @@ export default function SessionControls({ micOn, camOn, onToggleMic, onToggleCam
       {controls.map((c) => (
         <button
           key={c.id}
+          type="button"
           onClick={c.onClick}
           className="flex h-10 w-10 items-center justify-center rounded-full transition-all hover:opacity-80 active:scale-95 sm:h-11 sm:w-11"
           style={{
@@ -85,7 +86,8 @@ export default function SessionControls({ micOn, camOn, onToggleMic, onToggleCam
 
       {/* End call — separate, red */}
       <button
-        onClick={onEnd}
+        type="button"
+        onClick={() => onEnd?.()}
         className="flex h-10 w-10 items-center justify-center rounded-full transition-all hover:opacity-90 active:scale-95 sm:h-11 sm:w-11"
         style={{ background: '#ef4444', boxShadow: '0 4px 16px 0 rgba(239,68,68,0.40)' }}
       >

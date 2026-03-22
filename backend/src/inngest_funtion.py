@@ -42,10 +42,16 @@ async def post_session_pipeline(
     session_id = ctx.event.data["session_id"]
     user_id = ctx.event.data["user_id"]
     session_type = ctx.event.data.get("session_type", "tutor")
+    vapi_call_id = ctx.event.data.get("vapi_call_id")
 
     logger.info(
         "Post-session pipeline started",
-        extra={"session_id": session_id, "user_id": user_id},
+        extra={
+            "session_id": session_id,
+            "user_id": user_id,
+            "session_type": session_type,
+            "vapi_call_id": vapi_call_id,
+        },
     )
 
     # ── Step 1: Generate report + tasks ──
@@ -61,7 +67,10 @@ async def post_session_pipeline(
         )
         logger.info(
             "Step 1 complete: report generated",
-            extra={"report_id": report.get("report_id")},
+            extra={
+                "session_id": session_id,
+                "report_id": report.get("report_id"),
+            },
         )
 
     # ── Step 2: Update speech profile ──
@@ -72,7 +81,10 @@ async def post_session_pipeline(
             session_id=session_id,
         ),
     )
-    logger.info("Step 2 complete: speech profile updated")
+    logger.info(
+        "Step 2 complete: speech profile updated",
+        extra={"session_id": session_id},
+    )
 
     # ── Step 3: Store session-level RAG memories ──
     if report:
@@ -84,14 +96,20 @@ async def post_session_pipeline(
                 report=report,
             ),
         )
-        logger.info("Step 3 complete: session memories stored")
+        logger.info(
+            "Step 3 complete: session memories stored",
+            extra={"session_id": session_id},
+        )
 
     # ── Step 4: Mark session as completed ──
     await step.run(
         "mark-session-completed",
         lambda: _mark_session_completed(session_id),
     )
-    logger.info("Step 4 complete: session marked completed")
+    logger.info(
+        "Step 4 complete: session marked completed",
+        extra={"session_id": session_id},
+    )
 
     return {
         "session_id": session_id,

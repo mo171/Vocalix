@@ -91,7 +91,7 @@ async def end_session(payload: SessionCloseRequest):
         logger.error("Session end failed", extra={"error": str(e)})
         raise HTTPException(status_code=500, detail="Failed to end session")
 
-
+# check who is calling it
 @router.get("/{session_id}", response_model=SessionResponse)
 async def get_session(session_id: str):
     db = get_service_client()

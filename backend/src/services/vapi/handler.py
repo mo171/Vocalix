@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import os
 from src.lib.supabase import get_service_client
 from src.lib.inngest import send_event
 from src.services.vapi.session_state import (
@@ -7,8 +8,21 @@ from src.services.vapi.session_state import (
     clear_session_state,
 )
 from src.lib.logger import get_logger
+from src.agents.tutor_agent import run_tutor_turn
+from src.agents.friendly_agent import run_friendly_turn
 
 logger = get_logger(__name__)
+
+
+def _get_vapi_call_id(message: dict) -> str | None:
+    call = message.get("call", {})
+    return call.get("id") or message.get("callId")
+
+
+def _parse_iso_datetime(value: str | None) -> datetime:
+    if not value:
+        return datetime.now(timezone.utc)
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 async def handle_vapi_event(event_type: str, message: dict) -> dict | None:
@@ -31,10 +45,17 @@ async def handle_vapi_event(event_type: str, message: dict) -> dict | None:
 async def _handle_call_start(message: dict) -> dict:
     db = get_service_client()
     call         = message.get("call", {})
-    vapi_call_id = call.get("id")
+    vapi_call_id = _get_vapi_call_id(message)
     assistant_id = call.get("assistantId", "")
     metadata     = call.get("metadata", {})
     user_id      = metadata.get("user_id")
+
+    if not vapi_call_id:
+        logger.error(
+            "Missing VAPI call id in call-start",
+            extra={"user_id": user_id, "assistant_id": assistant_id},
+        )
+        return {"status": "error", "reason": "missing vapi_call_id"}
 
     if not user_id:
         logger.error(
@@ -45,29 +66,54 @@ async def _handle_call_start(message: dict) -> dict:
 
     session_type = metadata.get("session_type") or _resolve_session_type(assistant_id)
 
-    result = (
-        db.table("sessions")
-        .insert({
-            "user_id":        user_id,
-            "type":           session_type,
-            "agent_type":     f"{session_type}_agent",
-            "vapi_call_id":   vapi_call_id,
-            "vapi_call_data": call,
-            "status":         "active",
-        })
-        .execute()
-    )
+    try:
+        result = (
+            db.table("sessions")
+            .insert({
+                "user_id":        user_id,
+                "type":           session_type,
+                "agent_type":     f"{session_type}_agent",
+                "vapi_call_id":   vapi_call_id,
+                "vapi_call_data": call,
+                "status":         "active",
+            })
+            .execute()
+        )
+    except Exception as e:
+        logger.error(
+            "Session insert failed",
+            extra={
+                "vapi_call_id": vapi_call_id,
+                "user_id": user_id,
+                "error": str(e),
+            },
+        )
+        return {"status": "error", "reason": "session_insert_failed"}
+    if not result.data:
+        logger.error(
+            "Session insert returned no data",
+            extra={"vapi_call_id": vapi_call_id, "user_id": user_id},
+        )
+        return {"status": "error", "reason": "session_insert_failed"}
+
     session_id = result.data[0]["id"]
 
     # Fetch proficiency
-    user_result = (
-        db.table("users")
-        .select("proficiency_level")
-        .eq("id", user_id)
-        .single()
-        .execute()
-    )
-    proficiency = user_result.data.get("proficiency_level", "beginner")
+    proficiency = "beginner"
+    try:
+        user_result = (
+            db.table("users")
+            .select("proficiency_level")
+            .eq("id", user_id)
+            .single()
+            .execute()
+        )
+        proficiency = (user_result.data or {}).get("proficiency_level", "beginner")
+    except Exception as e:
+        logger.warning(
+            "Falling back to default proficiency",
+            extra={"user_id": user_id, "error": str(e)},
+        )
 
     await set_session_state(session_id, {
         "session_id":        session_id,
@@ -92,8 +138,16 @@ async def _handle_call_start(message: dict) -> dict:
 async def _handle_call_end(message: dict) -> dict:
     db = get_service_client()
     call         = message.get("call", {})
-    vapi_call_id = call.get("id")
+    metadata     = call.get("metadata", {})
+    vapi_call_id = _get_vapi_call_id(message)
     ended_reason = message.get("endedReason", "unknown")
+
+    if not vapi_call_id:
+        logger.warning(
+            "Call-end missing vapi_call_id",
+            extra={"ended_reason": ended_reason},
+        )
+        return {"status": "ok"}
 
     result = (
         db.table("sessions")
@@ -102,13 +156,44 @@ async def _handle_call_end(message: dict) -> dict:
         .maybe_single()
         .execute()
     )
-    if not result.data:
+    session = result.data
+
+    # Fallback lookup if VAPI sends a different call id on close.
+    if not session:
+        fallback_user_id = metadata.get("user_id")
+        if fallback_user_id:
+            fallback_result = (
+                db.table("sessions")
+                .select("id, user_id, started_at, type, vapi_call_id")
+                .eq("user_id", fallback_user_id)
+                .eq("status", "active")
+                .order("started_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            rows = fallback_result.data or []
+            session = rows[0] if rows else None
+
+            if session:
+                logger.warning(
+                    "Call-end resolved via active-session fallback",
+                    extra={
+                        "incoming_vapi_call_id": vapi_call_id,
+                        "resolved_vapi_call_id": session.get("vapi_call_id"),
+                        "user_id": fallback_user_id,
+                    },
+                )
+
+    if not session:
+        logger.warning(
+            "Call-end session lookup failed",
+            extra={"vapi_call_id": vapi_call_id},
+        )
         return {"status": "ok"}
 
-    session      = result.data
     session_id   = session["id"]
     ended_at     = datetime.now(timezone.utc)
-    started_at   = datetime.fromisoformat(session["started_at"])
+    started_at   = _parse_iso_datetime(session.get("started_at"))
     duration_sec = int((ended_at - started_at).total_seconds())
 
     # Aggregate scores (only for tutor/ielts — friendly has none)
@@ -131,26 +216,38 @@ async def _handle_call_end(message: dict) -> dict:
     await clear_session_state(session_id)
 
     # Fire post-processing pipeline
-    await send_event("session.ended", {
-        "session_id":       session_id,
-        "user_id":          session["user_id"],
-        "session_type":     session["type"],
-        "ended_reason":     ended_reason,
-        "duration_seconds": duration_sec,
-    })
+    try:
+        await send_event("session.ended", {
+            "session_id":       session_id,
+            "user_id":          session["user_id"],
+            "session_type":     session["type"],
+            "ended_reason":     ended_reason,
+            "duration_seconds": duration_sec,
+            "vapi_call_id":     session.get("vapi_call_id") or vapi_call_id,
+        })
+    except Exception as e:
+        logger.error(
+            "Failed to enqueue session.ended",
+            extra={"session_id": session_id, "error": str(e)},
+        )
 
     logger.info(
         "Session closed",
         extra={
-            "session_id":  session_id,
-            "duration_sec": duration_sec,
-            "type":         session["type"],
+            "session_id":    session_id,
+            "duration_sec":  duration_sec,
+            "type":          session["type"],
+            "vapi_call_id":  session.get("vapi_call_id") or vapi_call_id,
+            "ended_reason":  ended_reason,
         },
     )
     return {"status": "ok", "session_id": session_id}
 
 
 async def _handle_transcript(message: dict) -> dict | None:
+    if os.getenv("VAPI_REALTIME_MODE", "custom_llm") == "custom_llm":
+        return None
+
     role            = message.get("role")
     transcript_type = message.get("transcriptType")
     transcript      = message.get("transcript", "").strip()
@@ -158,8 +255,10 @@ async def _handle_transcript(message: dict) -> dict | None:
     if role != "user" or transcript_type != "final" or not transcript:
         return None
 
-    call         = message.get("call", {})
-    vapi_call_id = call.get("id")
+    vapi_call_id = _get_vapi_call_id(message)
+    if not vapi_call_id:
+        logger.warning("Transcript missing vapi_call_id")
+        return None
 
     db = get_service_client()
     session_result = (
@@ -170,6 +269,10 @@ async def _handle_transcript(message: dict) -> dict | None:
         .execute()
     )
     if not session_result.data:
+        logger.warning(
+            "Transcript session lookup failed",
+            extra={"vapi_call_id": vapi_call_id},
+        )
         return None
 
     session    = session_result.data
@@ -189,7 +292,7 @@ async def _handle_transcript(message: dict) -> dict | None:
 
     # ── Route to correct agent ──
     if session_type == "tutor":
-        from src.agents.tutor_agent import run_tutor_turn
+        
         result = await run_tutor_turn(
             session_id=session_id,
             user_id=state["user_id"],
@@ -200,7 +303,7 @@ async def _handle_transcript(message: dict) -> dict | None:
         )
 
     elif session_type == "friendly":
-        from src.agents.friendly_agent import run_friendly_turn
+       
         result = await run_friendly_turn(
             session_id=session_id,
             user_id=state["user_id"],
@@ -241,14 +344,17 @@ async def _handle_transcript(message: dict) -> dict | None:
 async def _handle_status_update(message: dict) -> dict:
     logger.info(
         "VAPI status update",
-        extra={"status": message.get("status")},
+        extra={
+            "status": message.get("status"),
+            "event_type": message.get("type"),
+            "vapi_call_id": _get_vapi_call_id(message),
+        },
     )
     return {"status": "ok"}
 
 
 async def _handle_end_of_call_report(message: dict) -> dict:
-    call = message.get("call", {})
-    vapi_call_id = call.get("id")
+    vapi_call_id = _get_vapi_call_id(message)
     logger.info(
         "End of call report received",
         extra={"vapi_call_id": vapi_call_id},
@@ -261,6 +367,10 @@ def _resolve_session_type(assistant_id: str) -> str:
     if "tutor"   in aid: return "tutor"
     if "ielts"   in aid: return "ielts"
     if "friendly" in aid or "chat" in aid or "buddy" in aid: return "friendly"
+    logger.warning(
+        "Unknown assistant id, defaulting to friendly",
+        extra={"assistant_id": assistant_id},
+    )
     return "friendly"
 
 

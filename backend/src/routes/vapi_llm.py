@@ -9,8 +9,10 @@ Always keep both handlers in sync — they delegate to the same logic.
 """
 import os
 import json
+import re
 from datetime import datetime, timezone
 from fastapi import APIRouter, Request, HTTPException, Header
+from fastapi.responses import StreamingResponse
 
 from src.agents.tutor_agent import run_tutor_turn
 from src.agents.friendly_agent import run_friendly_turn
@@ -65,11 +67,12 @@ async def vapi_openai_chat_completions(request: Request):
     return await process_vapi_llm_body(body)
 
 
-async def process_vapi_llm_body(body: dict) -> dict:
+async def process_vapi_llm_body(body: dict):
     """
     Run one assistant turn: load session by vapi_call_id, branch tutor vs friendly, persist state.
     """
     messages = body.get("messages", [])
+    stream = bool(body.get("stream", False))
     call = _extract_call_object(body)
     metadata = (call.get("metadata") or {}) if isinstance(call, dict) else {}
     user_id = metadata.get("user_id")
@@ -77,15 +80,13 @@ async def process_vapi_llm_body(body: dict) -> dict:
 
     if not vapi_call_id:
         logger.warning("VAPI LLM request missing call id", extra={"keys": list(body.keys())[:20]})
-        return _stream_response("Let's continue. Could you repeat that?")
+        return _openai_chat_response("Let's continue. Could you repeat that?", stream=stream)
 
     user_messages = [m for m in messages if m.get("role") == "user"]
     if not user_messages:
-        return _stream_response("Hello! How are you feeling today?")
+        return _openai_chat_response("Hello! How are you feeling today?", stream=stream)
 
-    last_user_msg = user_messages[-1].get("content", "")
-    if not isinstance(last_user_msg, str):
-        last_user_msg = str(last_user_msg)
+    last_user_msg = _normalize_openai_content(user_messages[-1].get("content", ""))
 
     db = get_service_client()
     try:
@@ -101,7 +102,7 @@ async def process_vapi_llm_body(body: dict) -> dict:
             "Failed loading VAPI session",
             extra={"error": str(e), "vapi_call_id": vapi_call_id},
         )
-        return _stream_response("I'm having trouble loading your session. Please try again.")
+        return _openai_chat_response("I'm having trouble loading your session. Please try again.", stream=stream)
 
     session = session_result.data
     if not session:
@@ -114,7 +115,7 @@ async def process_vapi_llm_body(body: dict) -> dict:
         )
     if not session:
         # call-start webhook may not have run yet, or metadata is incomplete.
-        return _stream_response("Hi! I'm Aria, your English tutor. How are you feeling today?")
+        return _openai_chat_response("Hi! I'm Aria, your English tutor. How are you feeling today?", stream=stream)
 
     session_id = session["id"]
     session_type = session.get("type") or metadata.get("session_type") or "friendly"
@@ -128,10 +129,19 @@ async def process_vapi_llm_body(body: dict) -> dict:
             "proficiency_level": "beginner",
             "turn_index": 0,
             "message_history": [],
+            "agenda_items": [],
+            "session_focus": "",
+            "weak_areas": [],
+            "current_agenda_index": 0,
+            "current_goal": "",
+            "retry_required": False,
+            "retry_attempt": 0,
+            "retry_success_count": 0,
+            "last_corrected_sentence": None,
         }
     if not state.get("user_id"):
         logger.warning("VAPI session state missing user_id", extra={"session_id": session_id})
-        return _stream_response("I couldn't identify your session user. Please restart the call.")
+        return _openai_chat_response("I couldn't identify your session user. Please restart the call.", stream=stream)
 
     turn_index = state.get("turn_index", 0)
     history = state.get("message_history", [])
@@ -144,6 +154,20 @@ async def process_vapi_llm_body(body: dict) -> dict:
             user_transcript=last_user_msg,
             turn_index=turn_index,
             message_history=history,
+            agenda_items=state.get("agenda_items", []),
+            session_focus=state.get("session_focus", ""),
+            weak_areas=state.get("weak_areas", []),
+            current_agenda_index=state.get("current_agenda_index", 0),
+            current_goal=state.get("current_goal", ""),
+            retry_required=state.get("retry_required", False),
+            retry_attempt=state.get("retry_attempt", 0),
+            retry_success_count=state.get("retry_success_count", 0),
+            last_corrected_sentence=state.get("last_corrected_sentence"),
+            defer_post_processing=True,
+        )
+        logger.info(
+            "VAPI LLM tutor pipeline completed",
+            extra={"session_id": session_id, "turn_index": turn_index},
         )
     elif session_type == "friendly":
         result = await run_friendly_turn(
@@ -165,11 +189,20 @@ async def process_vapi_llm_body(body: dict) -> dict:
             **state,
             "turn_index": turn_index + 1,
             "message_history": result.get("messages", history),
+            "agenda_items": result.get("agenda_items", state.get("agenda_items", [])),
+            "session_focus": result.get("session_focus", state.get("session_focus", "")),
+            "weak_areas": result.get("weak_areas", state.get("weak_areas", [])),
+            "current_agenda_index": result.get("current_agenda_index", state.get("current_agenda_index", 0)),
+            "current_goal": result.get("current_goal", state.get("current_goal", "")),
+            "retry_required": result.get("retry_required", state.get("retry_required", False)),
+            "retry_attempt": result.get("retry_attempt", state.get("retry_attempt", 0)),
+            "retry_success_count": result.get("retry_success_count", state.get("retry_success_count", 0)),
+            "last_corrected_sentence": result.get("last_corrected_sentence", state.get("last_corrected_sentence")),
         },
     )
 
     response_text = result.get("assistant_response", "Tell me more!")
-    return _stream_response(response_text)
+    return _openai_chat_response(response_text, stream=stream)
 
 
 async def _create_session_from_llm_call(
@@ -380,10 +413,35 @@ def _extract_vapi_call_id(body: dict) -> str | None:
     )
 
 
-def _stream_response(text: str) -> dict:
-    """OpenAI chat.completion-shaped JSON (non-streaming)."""
+def _normalize_openai_content(content: object) -> str:
+    """
+    Normalize OpenAI message content to plain text.
+    Supports plain strings and content-part arrays.
+    """
+    if isinstance(content, str):
+        return content
+
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, dict):
+                if item.get("type") == "text" and isinstance(item.get("text"), str):
+                    parts.append(item["text"])
+                elif isinstance(item.get("content"), str):
+                    parts.append(item["content"])
+            elif isinstance(item, str):
+                parts.append(item)
+        return " ".join([p.strip() for p in parts if p and p.strip()]).strip()
+
+    if content is None:
+        return ""
+    return str(content)
+
+
+def _build_chat_completion_response(text: str) -> dict:
+    completion_id = f"vocalyx-{int(datetime.now(timezone.utc).timestamp() * 1000)}"
     return {
-        "id": "vocalyx-response",
+        "id": completion_id,
         "object": "chat.completion",
         "choices": [
             {
@@ -396,6 +454,75 @@ def _stream_response(text: str) -> dict:
             }
         ],
     }
+
+
+def _chunk_text(text: str) -> list[str]:
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return []
+
+    sentence_chunks = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if s.strip()]
+    chunks: list[str] = []
+
+    for sentence in sentence_chunks:
+        if len(sentence) <= 120:
+            chunks.append(sentence)
+            continue
+
+        words = sentence.split()
+        current = ""
+        for word in words:
+            candidate = f"{current} {word}".strip()
+            if len(candidate) > 120 and current:
+                chunks.append(current)
+                current = word
+            else:
+                current = candidate
+        if current:
+            chunks.append(current)
+
+    return chunks or [cleaned]
+
+
+def _openai_chat_response(text: str, stream: bool):
+    if not stream:
+        return _build_chat_completion_response(text)
+
+    completion_id = f"vocalyx-{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+
+    def event(payload: dict) -> str:
+        return f"data: {json.dumps(payload, ensure_ascii=True)}\n\n"
+
+    async def sse_generator():
+        yield event({
+            "id": completion_id,
+            "object": "chat.completion.chunk",
+            "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}],
+        })
+
+        for chunk in _chunk_text(text):
+            yield event({
+                "id": completion_id,
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {"content": f"{chunk} "}, "finish_reason": None}],
+            })
+
+        yield event({
+            "id": completion_id,
+            "object": "chat.completion.chunk",
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        })
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        sse_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 def _verify_vapi_signature(_payload: bytes, secret: str | None) -> bool:

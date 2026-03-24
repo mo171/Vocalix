@@ -1,3 +1,6 @@
+import asyncio
+import json
+import re
 from typing import TypedDict, Any
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, BaseMessage
@@ -13,6 +16,89 @@ from src.lib.supabase import get_service_client
 from src.lib.logger import get_logger
 
 logger = get_logger(__name__)
+
+_post_turn_tasks: set[asyncio.Task] = set()
+
+
+def _get_active_goal(state: dict) -> str:
+    agenda_items = state.get("agenda_items") or []
+    if not agenda_items:
+        return "Grammar learning: tense accuracy and sentence structure"
+
+    idx = int(state.get("current_agenda_index", 0) or 0)
+    idx = max(0, min(idx, len(agenda_items) - 1))
+    return agenda_items[idx]
+
+
+def _is_stuck_utterance(text: str) -> bool:
+    t = (text or "").strip().lower()
+    if not t:
+        return True
+    if len(t.split()) <= 2:
+        return True
+    stuck_patterns = [
+        "i don't know",
+        "i dont know",
+        "not sure",
+        "can't say",
+        "cant say",
+        "stuck",
+        "um",
+        "uh",
+        "...",
+    ]
+    return any(p in t for p in stuck_patterns)
+
+
+def _safe_json_object(raw: str) -> dict:
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw)
+    except Exception:
+        match = re.search(r"\{.*\}", raw, re.DOTALL)
+        if match:
+            try:
+                return json.loads(match.group(0))
+            except Exception:
+                return {}
+        return {}
+
+
+async def _analyze_learning_loop(
+    *,
+    transcript: str,
+    current_goal: str,
+    prior_retry_required: bool,
+    prior_corrected_sentence: str | None,
+) -> dict:
+    # Keep analysis cheap and deterministic-ish; one compact evaluator call.
+    evaluator = get_llm(temperature=0)
+    prompt = (
+        "Return STRICT JSON only with keys: "
+        "requires_retry(boolean), retry_success(boolean), corrected_sentence(string), "
+        "grammar_concept(string), explanation(string), major_errors(array of max 2 strings), "
+        "is_stuck(boolean). "
+        "Set requires_retry true only for major grammar mistakes impacting clarity. "
+        "Prioritize tense, sentence structure, and word usage. "
+        "If prior_retry_required is true, judge if current transcript successfully retries the correction. "
+        f"Current goal: {current_goal}\n"
+        f"Prior retry required: {prior_retry_required}\n"
+        f"Prior corrected sentence: {prior_corrected_sentence or ''}\n"
+        f"User transcript: {transcript}"
+    )
+    result = await evaluator.ainvoke([HumanMessage(content=prompt)])
+    data = _safe_json_object((result.content or "").strip())
+
+    return {
+        "requires_retry": bool(data.get("requires_retry", False)),
+        "retry_success": bool(data.get("retry_success", False)),
+        "corrected_sentence": str(data.get("corrected_sentence", "") or "").strip(),
+        "grammar_concept": str(data.get("grammar_concept", "") or "").strip(),
+        "explanation": str(data.get("explanation", "") or "").strip(),
+        "major_errors": data.get("major_errors", []) if isinstance(data.get("major_errors", []), list) else [],
+        "is_stuck": bool(data.get("is_stuck", False)) or _is_stuck_utterance(transcript),
+    }
 
 
 # ── LangGraph State ──
@@ -34,6 +120,12 @@ class TutorState(TypedDict):
     agenda_items: list[str]
     session_focus: str
     weak_areas: list[str]
+    current_agenda_index: int
+    current_goal: str
+    retry_required: bool
+    retry_attempt: int
+    retry_success_count: int
+    last_corrected_sentence: str | None
 
     # RAG
     rag_context: str
@@ -64,7 +156,26 @@ async def node_load_context(state: TutorState) -> TutorState:
     Skipped on subsequent turns (context already loaded).
     """
     if state["current_turn_index"] > 0:
-        return state
+        if state.get("agenda_items"):
+            return {
+                **state,
+                "current_goal": state.get("current_goal") or _get_active_goal(state),
+            }
+
+        agenda = build_agenda(
+            proficiency_level=state["proficiency_level"],
+            weak_areas=state.get("weak_areas", []),
+            session_number=state.get("session_number", 1),
+        )
+        patched = {
+            **state,
+            "agenda_items": agenda["items"],
+            "session_focus": agenda["focus"],
+        }
+        return {
+            **patched,
+            "current_goal": state.get("current_goal") or _get_active_goal(patched),
+        }
 
     db = get_service_client()
 
@@ -123,6 +234,7 @@ async def node_load_context(state: TutorState) -> TutorState:
             "agenda_items":   agenda["items"],
             "session_focus":  agenda["focus"],
             "session_number": session_number,
+            "current_goal": _get_active_goal({**state, "agenda_items": agenda["items"]}),
         }
 
     except Exception as e:
@@ -320,12 +432,52 @@ async def node_generate_response(state: TutorState) -> TutorState:
     Generates Aria's next conversational response.
     """
     try:
+        current_goal = state.get("current_goal") or _get_active_goal(state)
+        prior_retry_required = bool(state.get("retry_required", False))
+        prior_corrected_sentence = state.get("last_corrected_sentence")
+
+        analysis = await _analyze_learning_loop(
+            transcript=state.get("current_user_transcript", ""),
+            current_goal=current_goal,
+            prior_retry_required=prior_retry_required,
+            prior_corrected_sentence=prior_corrected_sentence,
+        )
+
+        current_index = int(state.get("current_agenda_index", 0) or 0)
+        retry_attempt = int(state.get("retry_attempt", 0) or 0)
+        retry_success_count = int(state.get("retry_success_count", 0) or 0)
+        last_corrected = state.get("last_corrected_sentence")
+        retry_required = prior_retry_required
+
+        if prior_retry_required:
+            if analysis["retry_success"]:
+                retry_required = False
+                retry_attempt = 0
+                retry_success_count += 1
+                if current_index < max(0, len(state.get("agenda_items", [])) - 1):
+                    current_index += 1
+                    current_goal = state.get("agenda_items", [current_goal])[current_index]
+            else:
+                retry_required = True
+                retry_attempt += 1
+        else:
+            if analysis["requires_retry"]:
+                retry_required = True
+                retry_attempt = 1
+                if analysis["corrected_sentence"]:
+                    last_corrected = analysis["corrected_sentence"]
+            else:
+                retry_required = False
+                retry_attempt = 0
+
         system_prompt = build_tutor_system_prompt(
             proficiency_level=state["proficiency_level"],
             session_focus=state.get("session_focus", "General Fluency"),
-            agenda_items=state.get("agenda_items", []),
+            active_agenda_item=current_goal,
             weak_areas=state.get("weak_areas", []),
             rag_context=state.get("rag_context", ""),
+            retry_required=retry_required,
+            retry_attempt=retry_attempt,
         )
 
         # Inject correction into message history if needed
@@ -334,6 +486,26 @@ async def node_generate_response(state: TutorState) -> TutorState:
         correction = state.get("current_correction")
         severity = state.get("correction_severity", "minor")
         original = state.get("current_user_transcript", "")
+
+        if retry_required:
+            correction_target = last_corrected or analysis.get("corrected_sentence") or original
+            grammar_concept = analysis.get("grammar_concept") or "grammar accuracy"
+            explanation = analysis.get("explanation") or "Use the corrected structure and try again."
+            scaffold = ""
+            if analysis.get("is_stuck") or retry_attempt >= 2:
+                scaffold = (
+                    " If they seem stuck, provide a 2-6 word scaffold and ask them to complete the sentence."
+                )
+
+            retry_instruction = (
+                f"[LEARNING LOOP ENFORCEMENT: Active goal: {current_goal}. "
+                f"Grammar focus: {grammar_concept}. "
+                f"Correct form to practice: '{correction_target}'. "
+                f"Explain briefly: {explanation}. "
+                f"Do not switch topic. Ask the learner to retry now." 
+                f"{scaffold}]"
+            )
+            messages.append(HumanMessage(content=retry_instruction))
 
         if (
             correction
@@ -381,6 +553,12 @@ async def node_generate_response(state: TutorState) -> TutorState:
             **state,
             "messages":           messages,
             "assistant_response": assistant_text,
+            "current_goal": current_goal,
+            "current_agenda_index": current_index,
+            "retry_required": retry_required,
+            "retry_attempt": retry_attempt,
+            "retry_success_count": retry_success_count,
+            "last_corrected_sentence": last_corrected,
         }
 
     except Exception as e:
@@ -394,30 +572,101 @@ async def node_generate_response(state: TutorState) -> TutorState:
 
 # ── Build graph ──
 
-def build_tutor_graph() -> StateGraph:
+def build_tutor_graph(live_mode: bool = False) -> StateGraph:
     graph = StateGraph(TutorState)
 
     graph.add_node("load_context",         node_load_context)
     graph.add_node("retrieve_rag",         node_retrieve_rag)
     graph.add_node("persist_turn",         node_persist_turn)
-    graph.add_node("score_turn",           node_score_turn)
-    graph.add_node("generate_correction",  node_generate_correction)
-    graph.add_node("store_memories",       node_store_memories)
     graph.add_node("generate_response",    node_generate_response)
+
+    if not live_mode:
+        graph.add_node("score_turn",           node_score_turn)
+        graph.add_node("generate_correction",  node_generate_correction)
+        graph.add_node("store_memories",       node_store_memories)
 
     graph.set_entry_point("load_context")
     graph.add_edge("load_context",        "retrieve_rag")
     graph.add_edge("retrieve_rag",        "persist_turn")
-    graph.add_edge("persist_turn",        "score_turn")
-    graph.add_edge("score_turn",          "generate_correction")
-    graph.add_edge("generate_correction", "store_memories")
-    graph.add_edge("store_memories",      "generate_response")
+    if live_mode:
+        graph.add_edge("persist_turn",        "generate_response")
+    else:
+        graph.add_edge("persist_turn",        "score_turn")
+        graph.add_edge("score_turn",          "generate_correction")
+        graph.add_edge("generate_correction", "store_memories")
+        graph.add_edge("store_memories",      "generate_response")
     graph.add_edge("generate_response",   END)
 
     return graph.compile()
 
 
-_tutor_graph = build_tutor_graph()
+_tutor_graph_full = build_tutor_graph(live_mode=False)
+_tutor_graph_live = build_tutor_graph(live_mode=True)
+
+
+def _track_background_task(task: asyncio.Task) -> None:
+    _post_turn_tasks.add(task)
+
+    def _cleanup(done_task: asyncio.Task) -> None:
+        _post_turn_tasks.discard(done_task)
+        try:
+            done_task.result()
+        except Exception as exc:
+            logger.error("Background tutor post-processing failed", extra={"error": str(exc)})
+
+    task.add_done_callback(_cleanup)
+
+
+async def _run_post_response_pipeline(
+    *,
+    session_id: str,
+    user_id: str,
+    turn_id: str,
+    transcript: str,
+) -> None:
+    """
+    Run scoring, correction, and memory updates after the first live reply.
+    This keeps turn latency low while preserving analytics and personalization.
+    """
+    scores = await run_score_turn(
+        turn_id=turn_id,
+        session_id=session_id,
+        transcript=transcript,
+        audio_url=None,
+    )
+
+    await log_agent_action(
+        agent_name="scoring_agent",
+        action="score_turn",
+        input_data={"transcript": transcript[:100]},
+        output_data={
+            "pronunciation": scores.pronunciation,
+            "fluency": scores.fluency,
+            "grammar": scores.grammar,
+            "vocabulary": scores.vocabulary,
+        },
+        session_id=session_id,
+        turn_id=turn_id,
+    )
+
+    await run_correct_turn(
+        turn_id=turn_id,
+        session_id=session_id,
+        transcript=transcript,
+        grammar_errors=scores.grammar_errors,
+        vocabulary_suggestions=scores.vocabulary_suggestions,
+    )
+
+    await run_store_memory(
+        user_id=user_id,
+        session_id=session_id,
+        turn_id=turn_id,
+        transcript=transcript,
+        grammar_errors=scores.grammar_errors,
+        vocabulary_suggestions=scores.vocabulary_suggestions,
+        weak_phonemes=scores.weak_phonemes_detected,
+        mti_flags=scores.mti_flags,
+    )
 
 
 # ── Public entry point ──
@@ -429,6 +678,16 @@ async def run_tutor_turn(
     user_transcript: str,
     turn_index: int,
     message_history: list[dict],
+    agenda_items: list[str] | None = None,
+    session_focus: str | None = None,
+    weak_areas: list[str] | None = None,
+    current_agenda_index: int = 0,
+    current_goal: str | None = None,
+    retry_required: bool = False,
+    retry_attempt: int = 0,
+    retry_success_count: int = 0,
+    last_corrected_sentence: str | None = None,
+    defer_post_processing: bool = False,
 ) -> dict:
     """
     Process a single user turn through the tutor pipeline.
@@ -452,9 +711,15 @@ async def run_tutor_turn(
         "current_user_transcript": user_transcript,
         "current_turn_index": turn_index,
         "current_turn_id": None,
-        "agenda_items": [],
-        "session_focus": "",
-        "weak_areas": [],
+        "agenda_items": agenda_items or [],
+        "session_focus": session_focus or "",
+        "weak_areas": weak_areas or [],
+        "current_agenda_index": current_agenda_index,
+        "current_goal": current_goal or "",
+        "retry_required": retry_required,
+        "retry_attempt": retry_attempt,
+        "retry_success_count": retry_success_count,
+        "last_corrected_sentence": last_corrected_sentence,
         "rag_context": "",
         "current_scores": {},
         "current_grammar_errors": [],
@@ -468,7 +733,20 @@ async def run_tutor_turn(
         "error": None,
     }
 
-    final = await _tutor_graph.ainvoke(initial)
+    graph = _tutor_graph_live if defer_post_processing else _tutor_graph_full
+    final = await graph.ainvoke(initial)
+
+    turn_id = final.get("current_turn_id")
+    if defer_post_processing and turn_id:
+        background_task = asyncio.create_task(
+            _run_post_response_pipeline(
+                session_id=session_id,
+                user_id=user_id,
+                turn_id=turn_id,
+                transcript=user_transcript,
+            )
+        )
+        _track_background_task(background_task)
 
     serialized: list[dict] = []
     for m in final["messages"]:
@@ -483,4 +761,13 @@ async def run_tutor_turn(
         "correction": final.get("current_correction"),
         "explanation": final.get("current_explanation"),
         "scores": final.get("current_scores", {}),
+        "agenda_items": final.get("agenda_items", []),
+        "session_focus": final.get("session_focus", ""),
+        "weak_areas": final.get("weak_areas", []),
+        "current_agenda_index": final.get("current_agenda_index", current_agenda_index),
+        "current_goal": final.get("current_goal", current_goal or ""),
+        "retry_required": final.get("retry_required", False),
+        "retry_attempt": final.get("retry_attempt", 0),
+        "retry_success_count": final.get("retry_success_count", retry_success_count),
+        "last_corrected_sentence": final.get("last_corrected_sentence", last_corrected_sentence),
     }

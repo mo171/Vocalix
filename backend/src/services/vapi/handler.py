@@ -282,6 +282,7 @@ async def _handle_call_end(message: dict) -> dict:
 
 async def _handle_transcript(message: dict) -> dict | None:
     if os.getenv("VAPI_REALTIME_MODE", "custom_llm") == "custom_llm":
+        logger.debug("Ignoring transcript webhook while custom_llm mode is active")
         return None
 
     role            = message.get("role")

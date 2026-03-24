@@ -41,8 +41,14 @@ async def set_session_state(session_id: str, state: dict) -> None:
 
     existing = result.data.get("vapi_call_data") or {}
 
+    # Keep only a bounded message window to avoid unbounded JSON growth.
+    normalized_state = dict(state)
+    history = normalized_state.get("message_history")
+    if isinstance(history, list) and len(history) > 30:
+        normalized_state["message_history"] = history[-30:]
+
     # Merge runtime state
-    existing["runtime_state"] = state
+    existing["runtime_state"] = normalized_state
 
     try:
         db.table("sessions").update(

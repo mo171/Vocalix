@@ -86,3 +86,22 @@ Input fields:
 
 - Tutor flows should use a **tutor** assistant id and `metadata.session_type: "tutor"`.
 - Chat flows should use a **separate** friendly/chat assistant id when possible, and `metadata.session_type: "friendly"`.
+
+## Canonical assistant model config (Custom LLM)
+
+Use this in Vapi assistant dashboard/model settings for tutor sessions:
+
+```json
+{
+  "model": {
+    "provider": "custom-llm",
+    "url": "https://<public-backend>/vapi/llm",
+    "model": "vocalix-tutor-v1"
+  },
+  "server": {
+    "url": "https://<public-backend>/vapi/webhook"
+  }
+}
+```
+
+Note: Vapi may append `/chat/completions` to the model URL automatically; this backend supports both `/vapi/llm` and `/vapi/llm/chat/completions`.

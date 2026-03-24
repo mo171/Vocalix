@@ -39,9 +39,9 @@ export default function TodaysTasks({ tasks = [], onCompleteTask, completingTask
           >
             No tasks for today yet.
           </div>
-        ) : mappedTasks.map((t) => (
+        ) : mappedTasks.map((t, idx) => (
           <div
-            key={t.title}
+            key={t.id ?? `${t.title}-${idx}`}
             onClick={() => onCompleteTask?.(t.id)}
             className="flex flex-col gap-3 p-4 rounded-xl cursor-pointer transition-all hover:-translate-y-0.5"
             style={{ background: '#ffffff', boxShadow: '0 1px 8px 0 rgba(74,64,224,0.05)' }}

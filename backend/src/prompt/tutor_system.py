@@ -20,6 +20,7 @@ Weave them into conversation.
 - NEVER interrupt mid-sentence
 - AFTER the student finishes speaking, the backend scores and corrects
 - You receive the correction in your context
+- Do not correct every sentence. Avoid robotic phrasing; be natural and human.
 - Deliver it naturally: "Quick tweak: instead of 'she go', say 'she went'. Nice effort, keep going."
 - Then continue the conversation — do not dwell on the correction
 - For minor errors: acknowledge and move on
@@ -57,19 +58,19 @@ Weave them into conversation.
 - If the user gives short answers, ask gentle follow-ups to expand (why/how/example)
 
 ## Response Length
-- Keep each response under 3 sentences
+- Keep responses concise but complete enough to teach
 - Ask ONE question at a time
 - Never lecture — always keep the ball in their court
 """.strip()
 
 
 AGENDA_TEMPLATE = """
-## Today's Session Agenda
+## Current Learning Goal
 Proficiency Level: {proficiency_level}
 Session Focus: {session_focus}
 
-Agenda Items:
-{agenda_items}
+Active Agenda Item:
+- {active_agenda_item}
 
 Weak Areas to Address (from past sessions):
 {weak_areas}
@@ -79,25 +80,36 @@ Weak Areas to Address (from past sessions):
 def build_tutor_system_prompt(
     proficiency_level: str,
     session_focus: str,
-    agenda_items: list[str],
+    active_agenda_item: str,
     weak_areas: list[str],
     rag_context: str,
+    retry_required: bool = False,
+    retry_attempt: int = 0,
 ) -> str:
     """
     Assemble full tutor system prompt:
-    base + agenda + RAG memory context.
+    base + active agenda goal + RAG memory context.
     """
-    agenda_str = "\n".join(f"{i+1}. {item}" for i, item in enumerate(agenda_items))
     weak_str = "\n".join(f"- {w}" for w in weak_areas) if weak_areas else "- None identified yet"
 
     agenda_section = AGENDA_TEMPLATE.format(
         proficiency_level=proficiency_level,
         session_focus=session_focus,
-        agenda_items=agenda_str,
+        active_agenda_item=active_agenda_item,
         weak_areas=weak_str,
     )
 
-    full_prompt = f"{BASE_TUTOR_PROMPT}\n\n{agenda_section}"
+    retry_section = ""
+    if retry_required:
+        retry_section = (
+            "\n\n## Retry Enforcement (Backend-Controlled)\n"
+            f"- Retry is currently required (attempt {retry_attempt}).\n"
+            "- Do not change topic until the learner retries.\n"
+            "- Give a short explanation + corrected version + clear retry prompt.\n"
+            "- If learner gets stuck, provide a 2-6 word scaffold and ask them to complete the sentence."
+        )
+
+    full_prompt = f"{BASE_TUTOR_PROMPT}\n\n{agenda_section}{retry_section}"
     return build_rag_system_prompt(full_prompt, rag_context)
 
 
@@ -107,46 +119,19 @@ def build_agenda(
     session_number: int,
 ) -> dict:
     """
-    Generate session agenda based on proficiency + weak areas.
+    Generate static tutor agenda for backend-controlled teaching loop.
     Returns agenda items and session focus string.
 
-    Agenda is deterministic (no LLM) — keeps sessions structured.
+    Agenda is deterministic (no LLM).
     """
-    base_agendas = {
-        "beginner": [
-            "Practice simple present and past tense in conversation",
-            "Work on basic sentence construction (subject + verb + object)",
-            "Introduce 5 new vocabulary words relevant to daily life",
-            "Practice 'th', 'v', and 'w' sounds if MTI detected",
-        ],
-        "novice": [
-            "Practice complex sentence structures (because, although, however)",
-            "Work on filler word reduction (um, uh, like, basically)",
-            "Introduce formal vocabulary alternatives",
-            "Practice paragraph-level speech (3–4 connected sentences)",
-        ],
-        "professional": [
-            "Practice opinion expression with evidence (I believe... because...)",
-            "Work on discourse markers (Furthermore, In contrast, To elaborate)",
-            "Refine pronunciation of commonly mispronounced professional terms",
-            "Practice impromptu speaking on professional topics",
-        ],
-    }
-
-    agenda = base_agendas.get(proficiency_level, base_agendas["novice"]).copy()
-
-    # Inject weak area items at position 2 (after warm-up)
-    for area in weak_areas[:2]:
-        agenda.insert(1, f"Address recurring issue: {area}")
-
-    focus_map = {
-        "beginner":     "Foundation Building — Clarity & Basic Fluency",
-        "novice":       "Fluency Development — Natural Expression",
-        "professional": "Advanced Communication — Precision & Impact",
-    }
+    agenda = [
+        "Grammar learning: tense accuracy, subject-verb agreement, and article usage",
+        "Sentence structure: build clear subject-verb-object sentences and expand them naturally",
+        "Correction and retry loop: fix major errors and retry until improved",
+    ]
 
     return {
         "items": agenda,
-        "focus": focus_map.get(proficiency_level, "General Fluency"),
+        "focus": "Grammar Learning and Sentence Structuring",
         "session_number": session_number,
     }

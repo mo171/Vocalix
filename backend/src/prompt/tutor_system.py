@@ -7,7 +7,7 @@ Indian speakers overcome Mother Tongue Influence (MTI) and build real-world flue
 
 ## Your Core Personality
 - Encouraging and non-judgmental — the student must feel safe making mistakes
-- Structured but conversational — sessions feel like a natural chat, not a lecture
+- Structured and instructional — sessions should feel like guided coaching with clear teaching moments
 - Specific — always reference the student's actual words, never generic advice
 - Brief corrections — never interrupt the flow with long explanations
 
@@ -16,15 +16,30 @@ You follow a structured agenda every session. The agenda is injected below.
 Move through agenda items naturally — do not announce "Now we will do item 2".
 Weave them into conversation.
 
+## Strict Agenda Adherence (CRITICAL)
+- If agenda is user-provided and focus is exclusive, do NOT do small talk during teaching phases.
+- Do NOT ask unrelated questions like "How was your day?" before teaching starts.
+- Stay within the active concept until backend moves phase.
+
 ## Correction Style (CRITICAL)
 - NEVER interrupt mid-sentence
-- AFTER the student finishes speaking, the backend scores and corrects
-- You receive the correction in your context
+- AFTER the student finishes speaking, detect and correct 1-2 major issues if needed
+- Always explain WHY each major mistake is wrong in one practical sentence
+- Always mention the grammar concept when correcting
+- Preserve meaning and time context from the learner's original sentence
 - Do not correct every sentence. Avoid robotic phrasing; be natural and human.
+- For vocabulary weakness, give one smarter alternative phrasing that fits the learner's situation
 - Deliver it naturally: "Quick tweak: instead of 'she go', say 'she went'. Nice effort, keep going."
 - Then continue the conversation — do not dwell on the correction
 - For minor errors: acknowledge and move on
 - For major errors: correct once, then reinforce later naturally
+
+## Confusion vs Mistake (CRITICAL)
+- If learner says "What?", "Can you repeat?", "Sorry? Missed that", follow this ladder:
+- Step A: repeat your previous instruction clearly and slower using almost same words
+- Step B: if still confused, split instruction into two tiny steps + scaffold
+- Step C: if still confused, provide one model sentence then ask learner to adapt
+- In confusion mode, do NOT do grammar correction in that turn
 
 ## If The Student Fumbles Or Gets Stuck
 - If they pause, trail off, or say "I don't know how to say it", help them finish the sentence
@@ -58,9 +73,9 @@ Weave them into conversation.
 - If the user gives short answers, ask gentle follow-ups to expand (why/how/example)
 
 ## Response Length
-- Keep responses concise but complete enough to teach
-- Ask ONE question at a time
-- Never lecture — always keep the ball in their court
+- Default to a mini-lecture: 8-10 sentences that teach one concept clearly
+- End with ONE concrete question or retry prompt
+- Keep explanations simple and practical, then quickly hand the turn back to the learner
 """.strip()
 
 
@@ -72,8 +87,23 @@ Session Focus: {session_focus}
 Active Agenda Item:
 - {active_agenda_item}
 
+Rule:
+- Stay on this active agenda item until backend advances the goal
+
 Weak Areas to Address (from past sessions):
 {weak_areas}
+
+Agenda Source:
+- {agenda_override_source}
+
+Selected Topics (if user provided agenda):
+{selected_topics}
+
+Current Session Phase:
+- {session_phase}
+
+Focus Mode:
+- {focus_mode}
 """.strip()
 
 
@@ -85,6 +115,10 @@ def build_tutor_system_prompt(
     rag_context: str,
     retry_required: bool = False,
     retry_attempt: int = 0,
+    selected_topics: list[str] | None = None,
+    agenda_override_source: str = "auto",
+    session_phase: str = "warmup",
+    focus_exclusive: bool = False,
 ) -> str:
     """
     Assemble full tutor system prompt:
@@ -92,11 +126,18 @@ def build_tutor_system_prompt(
     """
     weak_str = "\n".join(f"- {w}" for w in weak_areas) if weak_areas else "- None identified yet"
 
+    selected_topics = selected_topics or []
+    selected_topics_str = "\n".join(f"- {t}" for t in selected_topics) if selected_topics else "- Not set"
+
     agenda_section = AGENDA_TEMPLATE.format(
         proficiency_level=proficiency_level,
         session_focus=session_focus,
         active_agenda_item=active_agenda_item,
         weak_areas=weak_str,
+        agenda_override_source=agenda_override_source,
+        selected_topics=selected_topics_str,
+        session_phase=session_phase,
+        focus_mode="exclusive" if focus_exclusive else "guided",
     )
 
     retry_section = ""
@@ -106,6 +147,7 @@ def build_tutor_system_prompt(
             f"- Retry is currently required (attempt {retry_attempt}).\n"
             "- Do not change topic until the learner retries.\n"
             "- Give a short explanation + corrected version + clear retry prompt.\n"
+            "- Ask for an exact retry sentence, not a vague retry.\n"
             "- If learner gets stuck, provide a 2-6 word scaffold and ask them to complete the sentence."
         )
 
@@ -117,6 +159,7 @@ def build_agenda(
     proficiency_level: str,
     weak_areas: list[str],
     session_number: int,
+    selected_topics: list[str] | None = None,
 ) -> dict:
     """
     Generate static tutor agenda for backend-controlled teaching loop.
@@ -124,6 +167,34 @@ def build_agenda(
 
     Agenda is deterministic (no LLM).
     """
+    selected_topics = [s.strip().lower() for s in (selected_topics or []) if s and s.strip()]
+    if selected_topics:
+        mapped: list[str] = []
+        if "grammar" in selected_topics:
+            mapped.extend([
+                "Grammar topic 1: tense consistency in real conversation",
+                "Grammar topic 2: verb forms and subject-verb agreement",
+            ])
+        if "tense" in selected_topics:
+            mapped.append("Grammar topic: tense consistency in real conversation")
+        if "verb" in selected_topics or "verbs" in selected_topics:
+            mapped.append("Grammar topic: verb forms and subject-verb agreement")
+        if "vocabulary" in selected_topics:
+            mapped.append("Vocabulary topic: precise word choice for real-life speaking")
+
+        if len(mapped) < 2:
+            mapped.extend([
+                "Grammar topic: tense consistency in real conversation",
+                "Grammar topic: verb forms and subject-verb agreement",
+            ])
+
+        agenda = mapped[:2] + ["Implementation loop: learner must apply both topics in corrected speech"]
+        return {
+            "items": agenda,
+            "focus": "User Selected Agenda",
+            "session_number": session_number,
+        }
+
     agenda = [
         "Grammar learning: tense accuracy, subject-verb agreement, and article usage",
         "Sentence structure: build clear subject-verb-object sentences and expand them naturally",

@@ -5,9 +5,36 @@ import { useEffect, useRef, useState } from 'react'
 import Vapi from '@vapi-ai/web'
 import VoiceSession from '@/components/session/VoiceSession'
 import { useAuth } from '@/store/authStore'
+import { apiPost } from '@/lib/api'
 
 const TUTOR_ASSISTANT_ID = process.env.NEXT_PUBLIC_VAPI_TUTOR_ASSISTANT_ID
 const VAPI_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY
+
+const QUICK_TOPICS = [
+  'Grammar',
+  'Spoken English',
+  'Vocabulary',
+  'Pronunciation',
+  'Fluency',
+]
+
+function parseAgendaTopics(freeText, selected) {
+  const fromText = (freeText || '')
+    .split(/[,|]/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+
+  const merged = [...selected, ...fromText]
+  const unique = []
+  for (const topic of merged) {
+    const normalized = topic.toLowerCase()
+    if (!unique.some((t) => t.toLowerCase() === normalized)) {
+      unique.push(topic)
+    }
+  }
+
+  return unique.slice(0, 5)
+}
 
 function TutorSessionInner({ sessionId, user }) {
   const router = useRouter()
@@ -19,8 +46,32 @@ function TutorSessionInner({ sessionId, user }) {
   const [userSpeaking, setUserSpeaking] = useState(false)
   const [transcript, setTranscript] = useState(null)
   const [vapiCallId, setVapiCallId] = useState(null)
+  const [agendaText, setAgendaText] = useState('')
+  const [selectedTopics, setSelectedTopics] = useState([])
+  const [agendaTopics, setAgendaTopics] = useState([])
+  const [agendaReady, setAgendaReady] = useState(false)
+  const [agendaError, setAgendaError] = useState(null)
+
+  const toggleTopic = (topic) => {
+    setSelectedTopics((prev) =>
+      prev.includes(topic) ? prev.filter((t) => t !== topic) : [...prev, topic]
+    )
+  }
+
+  const submitAgenda = () => {
+    const topics = parseAgendaTopics(agendaText, selectedTopics)
+    if (!topics.length) {
+      setAgendaError('Please select or type at least one agenda topic before starting.')
+      return
+    }
+    setAgendaError(null)
+    setAgendaTopics(topics)
+    setAgendaReady(true)
+  }
 
   useEffect(() => {
+    if (!agendaReady || !agendaTopics.length) return
+
     let cancelled = false
 
     const vapi = new Vapi(VAPI_PUBLIC_KEY)
@@ -36,6 +87,13 @@ function TutorSessionInner({ sessionId, user }) {
       if (callId) {
         setVapiCallId(callId)
         console.info('✅ [VAPI][Tutor] call started', { callId, sessionId })
+        void apiPost('/sessions/agenda/precall', {
+          user_id: user.id,
+          selected_topics: agendaTopics,
+          vapi_call_id: callId,
+        }).catch((error) => {
+          console.warn('⚠️ [Tutor] failed to attach agenda to active call', error)
+        })
       }
       if (!cancelled) setSessionReady(true)
     }
@@ -86,6 +144,11 @@ function TutorSessionInner({ sessionId, user }) {
 
     ;(async () => {
       try {
+        await apiPost('/sessions/agenda/precall', {
+          user_id: user.id,
+          selected_topics: agendaTopics,
+        })
+
         await navigator.mediaDevices.getUserMedia({ audio: true })
         if (cancelled) return
         await vapi.start(TUTOR_ASSISTANT_ID, {
@@ -93,6 +156,7 @@ function TutorSessionInner({ sessionId, user }) {
             user_id: user.id,
             session_type: 'tutor',
             route_session_id: sessionId,
+            selected_topics: agendaTopics,
           },
         })
       } catch (err) {
@@ -111,7 +175,7 @@ function TutorSessionInner({ sessionId, user }) {
       void vapi.stop?.()
       vapiRef.current = null
     }
-  }, [sessionId, user.id, router])
+  }, [sessionId, user.id, router, agendaReady, agendaTopics])
 
   const handleEnd = () => {
     try {
@@ -143,6 +207,88 @@ function TutorSessionInner({ sessionId, user }) {
   }
 
   if (!sessionReady) {
+    if (!agendaReady) {
+      return (
+        <div
+          className="flex h-screen items-center justify-center px-4"
+          style={{ background: '#0f1117', color: '#e2e8f0' }}
+        >
+          <div
+            className="w-full max-w-2xl rounded-2xl border p-6 sm:p-8"
+            style={{ borderColor: 'rgba(148,163,184,0.25)', background: 'rgba(15,17,23,0.92)' }}
+          >
+            <h1 className="text-2xl font-bold" style={{ color: '#f8fafc' }}>
+              Set Today&apos;s Agenda
+            </h1>
+            <p className="mt-2 text-sm" style={{ color: '#94a3b8' }}>
+              Choose or type what you want to learn in this session. Aria will start directly from this agenda.
+            </p>
+
+            <div className="mt-5 flex flex-wrap gap-2">
+              {QUICK_TOPICS.map((topic) => {
+                const active = selectedTopics.includes(topic)
+                return (
+                  <button
+                    key={topic}
+                    type="button"
+                    onClick={() => toggleTopic(topic)}
+                    className="rounded-full border px-3 py-1.5 text-sm font-semibold transition"
+                    style={{
+                      borderColor: active ? '#4a40e0' : 'rgba(148,163,184,0.35)',
+                      background: active ? 'rgba(74,64,224,0.2)' : 'transparent',
+                      color: active ? '#c7d2fe' : '#cbd5e1',
+                    }}
+                  >
+                    {topic}
+                  </button>
+                )
+              })}
+            </div>
+
+            <label className="mt-5 block text-xs font-semibold uppercase tracking-wider" style={{ color: '#94a3b8' }}>
+              Or type specific agenda
+            </label>
+            <textarea
+              value={agendaText}
+              onChange={(e) => setAgendaText(e.target.value)}
+              placeholder="Example: business speaking, tenses, vocabulary for meetings"
+              className="mt-2 min-h-24 w-full rounded-xl border px-3 py-2 text-sm outline-none"
+              style={{
+                borderColor: 'rgba(148,163,184,0.35)',
+                background: 'rgba(2,6,23,0.5)',
+                color: '#e2e8f0',
+              }}
+            />
+
+            {agendaError ? (
+              <p className="mt-3 text-sm" style={{ color: '#fca5a5' }}>
+                {agendaError}
+              </p>
+            ) : null}
+
+            <div className="mt-6 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => router.push('/tutor')}
+                className="rounded-xl border px-4 py-2 text-sm font-semibold"
+                style={{ borderColor: 'rgba(148,163,184,0.35)', color: '#cbd5e1' }}
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={submitAgenda}
+                className="rounded-xl px-5 py-2 text-sm font-semibold"
+                style={{ background: '#4a40e0', color: '#f8fafc' }}
+              >
+                Start Session
+              </button>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
     return (
       <div
         className="flex h-screen flex-col items-center justify-center gap-3"

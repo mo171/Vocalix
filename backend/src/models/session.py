@@ -55,3 +55,16 @@ class SessionResponse(BaseModel):
     started_at: str
     ended_at: str | None = None
     duration_seconds: int | None = None
+
+
+class SessionAgendaRequest(BaseModel):
+    user_id: str
+    selected_topics: list[str]
+    vapi_call_id: str | None = None
+
+
+class SessionAgendaResponse(BaseModel):
+    user_id: str
+    selected_topics: list[str]
+    agenda_override_source: str
+    attached_to_session: bool

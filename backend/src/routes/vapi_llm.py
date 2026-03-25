@@ -122,6 +122,7 @@ async def process_vapi_llm_body(body: dict):
 
     state = await get_session_state(session_id)
     if not state:
+        selected_topics = _extract_selected_topics(metadata)
         state = {
             "session_id": session_id,
             "user_id": session.get("user_id") or user_id,
@@ -138,6 +139,19 @@ async def process_vapi_llm_body(body: dict):
             "retry_attempt": 0,
             "retry_success_count": 0,
             "last_corrected_sentence": None,
+            "last_error_type": None,
+            "retry_targets": [],
+            "last_explained_rules": [],
+            "confusion_level": 0,
+            "selected_topics": selected_topics,
+            "agenda_override_source": "user" if selected_topics else "auto",
+            "session_phase": "warmup",
+            "phase_turn_budget": 0,
+            "concept_plan": [],
+            "concept_progress": {},
+            "retry_block_active": False,
+            "practice_queue": [],
+            "reinforcement_log": [],
         }
     if not state.get("user_id"):
         logger.warning("VAPI session state missing user_id", extra={"session_id": session_id})
@@ -145,6 +159,12 @@ async def process_vapi_llm_body(body: dict):
 
     turn_index = state.get("turn_index", 0)
     history = state.get("message_history", [])
+    selected_topics = state.get("selected_topics") or _extract_selected_topics(metadata)
+    agenda_override_source = state.get("agenda_override_source") or ("user" if selected_topics else "auto")
+
+    if selected_topics and not state.get("selected_topics"):
+        state["selected_topics"] = selected_topics
+        state["agenda_override_source"] = agenda_override_source
 
     if session_type == "tutor":
         result = await run_tutor_turn(
@@ -163,6 +183,19 @@ async def process_vapi_llm_body(body: dict):
             retry_attempt=state.get("retry_attempt", 0),
             retry_success_count=state.get("retry_success_count", 0),
             last_corrected_sentence=state.get("last_corrected_sentence"),
+            last_error_type=state.get("last_error_type"),
+            retry_targets=state.get("retry_targets", []),
+            last_explained_rules=state.get("last_explained_rules", []),
+            confusion_level=state.get("confusion_level", 0),
+            selected_topics=selected_topics,
+            agenda_override_source=agenda_override_source,
+            session_phase=state.get("session_phase", "warmup"),
+            phase_turn_budget=state.get("phase_turn_budget", 0),
+            concept_plan=state.get("concept_plan", []),
+            concept_progress=state.get("concept_progress", {}),
+            retry_block_active=state.get("retry_block_active", False),
+            practice_queue=state.get("practice_queue", []),
+            reinforcement_log=state.get("reinforcement_log", []),
             defer_post_processing=True,
         )
         logger.info(
@@ -198,6 +231,19 @@ async def process_vapi_llm_body(body: dict):
             "retry_attempt": result.get("retry_attempt", state.get("retry_attempt", 0)),
             "retry_success_count": result.get("retry_success_count", state.get("retry_success_count", 0)),
             "last_corrected_sentence": result.get("last_corrected_sentence", state.get("last_corrected_sentence")),
+            "last_error_type": result.get("last_error_type", state.get("last_error_type")),
+            "retry_targets": result.get("retry_targets", state.get("retry_targets", [])),
+            "last_explained_rules": result.get("last_explained_rules", state.get("last_explained_rules", [])),
+            "confusion_level": result.get("confusion_level", state.get("confusion_level", 0)),
+            "selected_topics": result.get("selected_topics", selected_topics),
+            "agenda_override_source": result.get("agenda_override_source", agenda_override_source),
+            "session_phase": result.get("session_phase", state.get("session_phase", "warmup")),
+            "phase_turn_budget": result.get("phase_turn_budget", state.get("phase_turn_budget", 0)),
+            "concept_plan": result.get("concept_plan", state.get("concept_plan", [])),
+            "concept_progress": result.get("concept_progress", state.get("concept_progress", {})),
+            "retry_block_active": result.get("retry_block_active", state.get("retry_block_active", False)),
+            "practice_queue": result.get("practice_queue", state.get("practice_queue", [])),
+            "reinforcement_log": result.get("reinforcement_log", state.get("reinforcement_log", [])),
         },
     )
 
@@ -411,6 +457,26 @@ def _extract_vapi_call_id(body: dict) -> str | None:
         or message.get("callId")
         or body.get("callId")
     )
+
+
+def _extract_selected_topics(metadata: dict) -> list[str]:
+    if not isinstance(metadata, dict):
+        return []
+
+    raw = (
+        metadata.get("selected_topics")
+        or metadata.get("agenda_topics")
+        or metadata.get("agenda")
+    )
+
+    if isinstance(raw, str):
+        parts = [p.strip() for p in re.split(r"[,|]", raw) if p and p.strip()]
+        return parts
+
+    if isinstance(raw, list):
+        return [str(p).strip() for p in raw if str(p).strip()]
+
+    return []
 
 
 def _normalize_openai_content(content: object) -> str:

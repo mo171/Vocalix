@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 import os
 import json
+import re
 from src.lib.supabase import get_service_client
 from src.lib.inngest import send_event
 from src.services.vapi.session_state import (
@@ -86,6 +87,7 @@ async def _handle_call_start(message: dict) -> dict:
         return {"status": "error", "reason": "missing user_id"}
 
     session_type = metadata.get("session_type") or _resolve_session_type(assistant_id)
+    selected_topics = _extract_selected_topics(metadata)
 
     try:
         logger.info(
@@ -147,6 +149,28 @@ async def _handle_call_start(message: dict) -> dict:
         "proficiency_level": proficiency,
         "turn_index":        0,
         "message_history":   [],
+        "agenda_items":      [],
+        "session_focus":     "",
+        "weak_areas":        [],
+        "current_agenda_index": 0,
+        "current_goal":      "",
+        "retry_required":    False,
+        "retry_attempt":     0,
+        "retry_success_count": 0,
+        "last_corrected_sentence": None,
+        "last_error_type":   None,
+        "retry_targets": [],
+        "last_explained_rules": [],
+        "confusion_level": 0,
+        "selected_topics": selected_topics,
+        "agenda_override_source": "user" if selected_topics else "auto",
+        "session_phase": "warmup",
+        "phase_turn_budget": 0,
+        "concept_plan": [],
+        "concept_progress": {},
+        "retry_block_active": False,
+        "practice_queue": [],
+        "reinforcement_log": [],
     })
 
     logger.info(
@@ -337,6 +361,29 @@ async def _handle_transcript(message: dict) -> dict | None:
             user_transcript=transcript,
             turn_index=turn_index,
             message_history=history,
+            agenda_items=state.get("agenda_items", []),
+            session_focus=state.get("session_focus", ""),
+            weak_areas=state.get("weak_areas", []),
+            current_agenda_index=state.get("current_agenda_index", 0),
+            current_goal=state.get("current_goal", ""),
+            retry_required=state.get("retry_required", False),
+            retry_attempt=state.get("retry_attempt", 0),
+            retry_success_count=state.get("retry_success_count", 0),
+            last_corrected_sentence=state.get("last_corrected_sentence"),
+            last_error_type=state.get("last_error_type"),
+            retry_targets=state.get("retry_targets", []),
+            last_explained_rules=state.get("last_explained_rules", []),
+            confusion_level=state.get("confusion_level", 0),
+            selected_topics=state.get("selected_topics", []),
+            agenda_override_source=state.get("agenda_override_source", "auto"),
+            session_phase=state.get("session_phase", "warmup"),
+            phase_turn_budget=state.get("phase_turn_budget", 0),
+            concept_plan=state.get("concept_plan", []),
+            concept_progress=state.get("concept_progress", {}),
+            retry_block_active=state.get("retry_block_active", False),
+            practice_queue=state.get("practice_queue", []),
+            reinforcement_log=state.get("reinforcement_log", []),
+            defer_post_processing=True,
         )
 
     elif session_type == "friendly":
@@ -367,6 +414,28 @@ async def _handle_transcript(message: dict) -> dict | None:
         **state,
         "turn_index":      turn_index + 1,
         "message_history": result.get("messages", history),
+        "agenda_items": result.get("agenda_items", state.get("agenda_items", [])),
+        "session_focus": result.get("session_focus", state.get("session_focus", "")),
+        "weak_areas": result.get("weak_areas", state.get("weak_areas", [])),
+        "current_agenda_index": result.get("current_agenda_index", state.get("current_agenda_index", 0)),
+        "current_goal": result.get("current_goal", state.get("current_goal", "")),
+        "retry_required": result.get("retry_required", state.get("retry_required", False)),
+        "retry_attempt": result.get("retry_attempt", state.get("retry_attempt", 0)),
+        "retry_success_count": result.get("retry_success_count", state.get("retry_success_count", 0)),
+        "last_corrected_sentence": result.get("last_corrected_sentence", state.get("last_corrected_sentence")),
+        "last_error_type": result.get("last_error_type", state.get("last_error_type")),
+        "retry_targets": result.get("retry_targets", state.get("retry_targets", [])),
+        "last_explained_rules": result.get("last_explained_rules", state.get("last_explained_rules", [])),
+        "confusion_level": result.get("confusion_level", state.get("confusion_level", 0)),
+        "selected_topics": result.get("selected_topics", state.get("selected_topics", [])),
+        "agenda_override_source": result.get("agenda_override_source", state.get("agenda_override_source", "auto")),
+        "session_phase": result.get("session_phase", state.get("session_phase", "warmup")),
+        "phase_turn_budget": result.get("phase_turn_budget", state.get("phase_turn_budget", 0)),
+        "concept_plan": result.get("concept_plan", state.get("concept_plan", [])),
+        "concept_progress": result.get("concept_progress", state.get("concept_progress", {})),
+        "retry_block_active": result.get("retry_block_active", state.get("retry_block_active", False)),
+        "practice_queue": result.get("practice_queue", state.get("practice_queue", [])),
+        "reinforcement_log": result.get("reinforcement_log", state.get("reinforcement_log", [])),
     })
 
     return {
@@ -706,6 +775,18 @@ def _extract_metadata(message: dict) -> dict:
             metadata.update(candidate)
 
     return metadata
+
+
+def _extract_selected_topics(metadata: dict) -> list[str]:
+    if not isinstance(metadata, dict):
+        return []
+
+    raw = metadata.get("selected_topics") or metadata.get("agenda_topics") or metadata.get("agenda")
+    if isinstance(raw, str):
+        return [p.strip() for p in re.split(r"[,|]", raw) if p and p.strip()]
+    if isinstance(raw, list):
+        return [str(item).strip() for item in raw if str(item).strip()]
+    return []
 
 
 def _resolve_session_for_end_report(db, metadata: dict, vapi_call_id: str) -> dict | None:

@@ -6,6 +6,8 @@ from src.models.session import (
     SessionCloseResponse,
     SessionResponse,
     SessionStatusEnum,
+    SessionAgendaRequest,
+    SessionAgendaResponse,
 )
 from src.lib.supabase import get_service_client
 from src.lib.logger import get_logger
@@ -13,6 +15,61 @@ from datetime import datetime, timezone
 
 logger = get_logger(__name__)
 router = APIRouter()
+
+
+def _normalize_agenda_topics(selected_topics: list[str]) -> list[str]:
+    normalized = []
+    for topic in selected_topics:
+        t = (topic or "").strip().lower()
+        if not t:
+            continue
+        if t not in normalized:
+            normalized.append(t)
+
+    if "grammar" in normalized:
+        if "tense" not in normalized:
+            normalized.append("tense")
+        if "verb agreement" not in normalized and "verbs" not in normalized and "verb" not in normalized:
+            normalized.append("verb agreement")
+
+    return normalized[:4]
+
+
+@router.post("/agenda/precall", response_model=SessionAgendaResponse)
+async def set_precall_agenda(payload: SessionAgendaRequest):
+    db = get_service_client()
+    topics = _normalize_agenda_topics(payload.selected_topics)
+    if not topics:
+        raise HTTPException(status_code=400, detail="selected_topics cannot be empty")
+
+    attached = False
+    if payload.vapi_call_id:
+        session_result = (
+            db.table("sessions")
+            .select("id, vapi_call_data")
+            .eq("vapi_call_id", payload.vapi_call_id)
+            .maybe_single()
+            .execute()
+        )
+        session = session_result.data
+        if session:
+            call_data = session.get("vapi_call_data") or {}
+            metadata = call_data.get("metadata") if isinstance(call_data.get("metadata"), dict) else {}
+            metadata.update({
+                "selected_topics": topics,
+                "agenda_override_source": "user",
+                "user_id": payload.user_id,
+            })
+            call_data["metadata"] = metadata
+            db.table("sessions").update({"vapi_call_data": call_data}).eq("id", session["id"]).execute()
+            attached = True
+
+    return SessionAgendaResponse(
+        user_id=payload.user_id,
+        selected_topics=topics,
+        agenda_override_source="user",
+        attached_to_session=attached,
+    )
 
 
 @router.get("/resolve")

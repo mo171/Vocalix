@@ -1,5 +1,4 @@
 import asyncio
-import json
 import re
 from typing import TypedDict, Any
 from langgraph.graph import StateGraph, END
@@ -17,7 +16,93 @@ from src.lib.logger import get_logger
 
 logger = get_logger(__name__)
 
-_post_turn_tasks: set[asyncio.Task] = set()
+PAST_VERB_FIXES = {
+    "go": "went",
+    "come": "came",
+    "eat": "ate",
+    "do": "did",
+    "make": "made",
+    "have": "had",
+    "is": "was",
+}
+
+STOPWORDS = {
+    "a", "an", "the", "to", "in", "on", "at", "of", "and", "or", "for", "with", "is", "are",
+    "was", "were", "i", "you", "he", "she", "it", "we", "they",
+}
+
+PHASE_WARMUP = "warmup"
+PHASE_TEACH_1 = "teach_1"
+PHASE_TEACH_2 = "teach_2"
+PHASE_PRACTICE = "practice"
+PHASE_REINFORCE = "reinforce"
+
+
+def _build_concept_plan(selected_topics: list[str]) -> list[dict[str, str]]:
+    topics = [t.strip().lower() for t in (selected_topics or []) if t and t.strip()]
+    if "tenses" in topics or "tense" in topics or "grammar" in topics:
+        return [
+            {
+                "id": "tense.present_simple",
+                "title": "Present Simple for routine and habit",
+                "reason_template": "This is present tense because it describes a routine or repeated action.",
+            },
+            {
+                "id": "tense.past_simple",
+                "title": "Past Simple for completed actions",
+                "reason_template": "This is past tense because it describes a completed action in the past.",
+            },
+        ]
+
+    return [
+        {
+            "id": "grammar.sentence_structure",
+            "title": "Sentence structure and clarity",
+            "reason_template": "This structure is used to keep the meaning clear and complete.",
+        },
+        {
+            "id": "grammar.verb_agreement",
+            "title": "Verb agreement in complete sentences",
+            "reason_template": "The verb form must match the subject for grammatical accuracy.",
+        },
+    ]
+
+
+def _compute_session_phase(turn_index: int, strict_agenda: bool) -> str:
+    idx = max(0, int(turn_index or 0))
+    if not strict_agenda and idx <= 1:
+        return PHASE_WARMUP
+    if idx <= 10:
+        return PHASE_TEACH_1
+    if idx <= 20:
+        return PHASE_TEACH_2
+    if idx <= 34:
+        return PHASE_PRACTICE
+    return PHASE_REINFORCE
+
+
+def _phase_turn_budget(phase: str) -> int:
+    return {
+        PHASE_WARMUP: 2,
+        PHASE_TEACH_1: 10,
+        PHASE_TEACH_2: 10,
+        PHASE_PRACTICE: 14,
+        PHASE_REINFORCE: 12,
+    }.get(phase, 8)
+
+
+def _pick_phase_goal(phase: str, concept_plan: list[dict[str, str]], fallback_goal: str) -> str:
+    if not concept_plan:
+        return fallback_goal
+    if phase == PHASE_TEACH_1:
+        return f"Teach concept: {concept_plan[0]['title']}"
+    if phase == PHASE_TEACH_2 and len(concept_plan) > 1:
+        return f"Teach concept: {concept_plan[1]['title']}"
+    if phase == PHASE_PRACTICE:
+        return f"Guided practice using: {concept_plan[0]['title']} and {concept_plan[min(1, len(concept_plan)-1)]['title']}"
+    if phase == PHASE_REINFORCE:
+        return "Reinforcement and advanced sentence transfer using both concepts"
+    return fallback_goal
 
 
 def _get_active_goal(state: dict) -> str:
@@ -50,19 +135,104 @@ def _is_stuck_utterance(text: str) -> bool:
     return any(p in t for p in stuck_patterns)
 
 
-def _safe_json_object(raw: str) -> dict:
-    if not raw:
-        return {}
-    try:
-        return json.loads(raw)
-    except Exception:
-        match = re.search(r"\{.*\}", raw, re.DOTALL)
-        if match:
-            try:
-                return json.loads(match.group(0))
-            except Exception:
-                return {}
-        return {}
+def _is_confusion_utterance(text: str) -> bool:
+    t = (text or "").strip().lower()
+    confusion_markers = [
+        "what?",
+        "what",
+        "can you repeat",
+        "repeat please",
+        "i don't understand",
+        "i dont understand",
+        "sorry?",
+        "pardon",
+    ]
+    return any(marker in t for marker in confusion_markers)
+
+
+def _normalize_tokens(text: str) -> list[str]:
+    tokens = re.findall(r"[a-zA-Z']+", (text or "").lower())
+    return [t for t in tokens if t and t not in STOPWORDS]
+
+
+def _retry_similarity_score(target: str, transcript: str) -> float:
+    target_tokens = set(_normalize_tokens(target))
+    if not target_tokens:
+        return 0.0
+    got_tokens = set(_normalize_tokens(transcript))
+    if not got_tokens:
+        return 0.0
+    overlap = len(target_tokens & got_tokens)
+    return overlap / max(1, len(target_tokens))
+
+
+def _evaluate_retry_success(transcript: str, retry_targets: list[str]) -> bool:
+    if not retry_targets:
+        return False
+    return max(_retry_similarity_score(t, transcript) for t in retry_targets) >= 0.72
+
+
+def _detect_major_issues(transcript: str) -> list[dict[str, str]]:
+    text = (transcript or "").strip()
+    lowered = text.lower()
+    issues: list[dict[str, str]] = []
+
+    if "to sales calls" in lowered:
+        issues.append({
+            "type": "preposition",
+            "concept": "preposition choice with noun phrases",
+            "wrong": "to sales calls",
+            "correct": "sales calls",
+            "why": "After verbs like make or handle, 'sales calls' is the direct object, so 'to' is unnecessary.",
+            "example": "I had to make many sales calls today.",
+        })
+
+    if "i like the words in english" in lowered or "i like words in english" in lowered:
+        issues.append({
+            "type": "vocabulary_precision",
+            "concept": "expressing vocabulary gaps clearly",
+            "wrong": "I like the words in English",
+            "correct": "I don't have enough vocabulary in English",
+            "why": "The original sentence expresses preference, not a vocabulary shortage. Use a lexical-gap expression.",
+            "example": "I lack words in English when I talk about business topics.",
+        })
+
+    tense_match = re.search(r"\b(yesterday|last night|last week|ago)\b.*\b(i|we|they|he|she)\s+(go|come|eat|do|make|have|is)\b", lowered)
+    if tense_match:
+        base = tense_match.group(3)
+        fixed = PAST_VERB_FIXES.get(base, f"{base}ed")
+        issues.append({
+            "type": "tense",
+            "concept": "past tense consistency",
+            "wrong": f"... {base} ...",
+            "correct": fixed,
+            "why": "A past-time marker requires past tense in the main verb.",
+            "example": f"Yesterday I {fixed} to the client office.",
+        })
+
+    sva_match = re.search(r"\b(he|she|it)\s+(go|have|make|do|work|need)\b", lowered)
+    if sva_match:
+        subject = sva_match.group(1)
+        verb = sva_match.group(2)
+        fixed = f"{verb}s" if not verb.endswith("s") else verb
+        if verb == "have":
+            fixed = "has"
+        issues.append({
+            "type": "subject_verb_agreement",
+            "concept": "third-person singular verb form",
+            "wrong": f"{subject} {verb}",
+            "correct": f"{subject} {fixed}",
+            "why": "With he, she, and it in present simple, the verb usually takes -s or uses has.",
+            "example": f"{subject.capitalize()} {fixed} a call every morning.",
+        })
+
+    issues.sort(key=lambda x: {
+        "tense": 1,
+        "subject_verb_agreement": 2,
+        "preposition": 3,
+        "vocabulary_precision": 4,
+    }.get(x["type"], 99))
+    return issues[:2]
 
 
 async def _analyze_learning_loop(
@@ -71,33 +241,42 @@ async def _analyze_learning_loop(
     current_goal: str,
     prior_retry_required: bool,
     prior_corrected_sentence: str | None,
+    prior_retry_targets: list[str],
 ) -> dict:
-    # Keep analysis cheap and deterministic-ish; one compact evaluator call.
-    evaluator = get_llm(temperature=0)
-    prompt = (
-        "Return STRICT JSON only with keys: "
-        "requires_retry(boolean), retry_success(boolean), corrected_sentence(string), "
-        "grammar_concept(string), explanation(string), major_errors(array of max 2 strings), "
-        "is_stuck(boolean). "
-        "Set requires_retry true only for major grammar mistakes impacting clarity. "
-        "Prioritize tense, sentence structure, and word usage. "
-        "If prior_retry_required is true, judge if current transcript successfully retries the correction. "
-        f"Current goal: {current_goal}\n"
-        f"Prior retry required: {prior_retry_required}\n"
-        f"Prior corrected sentence: {prior_corrected_sentence or ''}\n"
-        f"User transcript: {transcript}"
-    )
-    result = await evaluator.ainvoke([HumanMessage(content=prompt)])
-    data = _safe_json_object((result.content or "").strip())
+    text = (transcript or "").strip()
+    lowered = text.lower()
+    is_confusion = _is_confusion_utterance(text)
+    is_stuck = _is_stuck_utterance(text)
+
+    issues = _detect_major_issues(text)
+    error_type = issues[0]["type"] if issues else ""
+    grammar_concept = issues[0]["concept"] if issues else ""
+    corrected_sentence = issues[0]["correct"] if issues else ""
+    explanation = issues[0]["why"] if issues else ""
+    major_errors = [f"{i['wrong']} -> {i['correct']}" for i in issues]
+
+    if prior_retry_required and (prior_retry_targets or prior_corrected_sentence):
+        targets = prior_retry_targets or ([prior_corrected_sentence] if prior_corrected_sentence else [])
+        retry_success = _evaluate_retry_success(text, targets)
+    else:
+        retry_success = False
+
+    requires_retry = bool(major_errors) and not is_confusion
+    if requires_retry:
+        corrected_sentence = text
+        explanation = "Use the corrected structure once and repeat it clearly."
 
     return {
-        "requires_retry": bool(data.get("requires_retry", False)),
-        "retry_success": bool(data.get("retry_success", False)),
-        "corrected_sentence": str(data.get("corrected_sentence", "") or "").strip(),
-        "grammar_concept": str(data.get("grammar_concept", "") or "").strip(),
-        "explanation": str(data.get("explanation", "") or "").strip(),
-        "major_errors": data.get("major_errors", []) if isinstance(data.get("major_errors", []), list) else [],
-        "is_stuck": bool(data.get("is_stuck", False)) or _is_stuck_utterance(transcript),
+        "requires_retry": requires_retry,
+        "retry_success": retry_success,
+        "corrected_sentence": corrected_sentence,
+        "grammar_concept": grammar_concept,
+        "explanation": explanation,
+        "major_errors": major_errors,
+        "error_type": error_type,
+        "is_confusion": is_confusion,
+        "is_stuck": is_stuck,
+        "issues": issues,
     }
 
 
@@ -126,6 +305,19 @@ class TutorState(TypedDict):
     retry_attempt: int
     retry_success_count: int
     last_corrected_sentence: str | None
+    last_error_type: str | None
+    retry_targets: list[str]
+    last_explained_rules: list[str]
+    confusion_level: int
+    selected_topics: list[str]
+    agenda_override_source: str
+    session_phase: str
+    phase_turn_budget: int
+    concept_plan: list[dict[str, str]]
+    concept_progress: dict[str, Any]
+    retry_block_active: bool
+    practice_queue: list[str]
+    reinforcement_log: list[str]
 
     # RAG
     rag_context: str
@@ -160,12 +352,14 @@ async def node_load_context(state: TutorState) -> TutorState:
             return {
                 **state,
                 "current_goal": state.get("current_goal") or _get_active_goal(state),
+                "concept_plan": state.get("concept_plan") or _build_concept_plan(state.get("selected_topics", [])),
             }
 
         agenda = build_agenda(
             proficiency_level=state["proficiency_level"],
             weak_areas=state.get("weak_areas", []),
             session_number=state.get("session_number", 1),
+            selected_topics=state.get("selected_topics", []),
         )
         patched = {
             **state,
@@ -175,6 +369,7 @@ async def node_load_context(state: TutorState) -> TutorState:
         return {
             **patched,
             "current_goal": state.get("current_goal") or _get_active_goal(patched),
+            "concept_plan": state.get("concept_plan") or _build_concept_plan(state.get("selected_topics", [])),
         }
 
     db = get_service_client()
@@ -218,6 +413,7 @@ async def node_load_context(state: TutorState) -> TutorState:
             proficiency_level=state["proficiency_level"],
             weak_areas=weak_areas,
             session_number=session_number,
+            selected_topics=state.get("selected_topics", []),
         )
 
         await log_agent_action(
@@ -235,6 +431,8 @@ async def node_load_context(state: TutorState) -> TutorState:
             "session_focus":  agenda["focus"],
             "session_number": session_number,
             "current_goal": _get_active_goal({**state, "agenda_items": agenda["items"]}),
+            "concept_plan": state.get("concept_plan") or _build_concept_plan(state.get("selected_topics", [])),
+            "concept_progress": state.get("concept_progress") or {},
         }
 
     except Exception as e:
@@ -250,10 +448,13 @@ async def node_retrieve_rag(state: TutorState) -> TutorState:
     Query is the current user transcript for similarity matching.
     """
     try:
-        context = await run_retrieve_rag(
-            user_id=state["user_id"],
-            query_text=state.get("current_user_transcript") or state["user_id"],
-            top_k=8 if state["current_turn_index"] == 0 else 5,
+        context = await asyncio.wait_for(
+            run_retrieve_rag(
+                user_id=state["user_id"],
+                query_text=state.get("current_user_transcript") or state["user_id"],
+                top_k=4 if state["current_turn_index"] == 0 else 3,
+            ),
+            timeout=0.6,
         )
 
         await log_agent_action(
@@ -265,6 +466,10 @@ async def node_retrieve_rag(state: TutorState) -> TutorState:
         )
 
         return {**state, "rag_context": context}
+
+    except TimeoutError:
+        logger.warning("RAG retrieval timed out", extra={"session_id": state["session_id"]})
+        return {**state, "rag_context": ""}
 
     except Exception as e:
         logger.error("RAG retrieval failed", extra={"error": str(e)})
@@ -433,6 +638,11 @@ async def node_generate_response(state: TutorState) -> TutorState:
     """
     try:
         current_goal = state.get("current_goal") or _get_active_goal(state)
+        concept_plan = state.get("concept_plan") or _build_concept_plan(state.get("selected_topics", []))
+        strict_agenda = bool(state.get("selected_topics")) and state.get("agenda_override_source") == "user"
+        session_phase = _compute_session_phase(state.get("current_turn_index", 0), strict_agenda)
+        phase_turn_budget = _phase_turn_budget(session_phase)
+        current_goal = _pick_phase_goal(session_phase, concept_plan, current_goal)
         prior_retry_required = bool(state.get("retry_required", False))
         prior_corrected_sentence = state.get("last_corrected_sentence")
 
@@ -441,34 +651,72 @@ async def node_generate_response(state: TutorState) -> TutorState:
             current_goal=current_goal,
             prior_retry_required=prior_retry_required,
             prior_corrected_sentence=prior_corrected_sentence,
+            prior_retry_targets=state.get("retry_targets", []),
         )
 
         current_index = int(state.get("current_agenda_index", 0) or 0)
         retry_attempt = int(state.get("retry_attempt", 0) or 0)
         retry_success_count = int(state.get("retry_success_count", 0) or 0)
+        last_error_type = state.get("last_error_type")
         last_corrected = state.get("last_corrected_sentence")
+        retry_targets = list(state.get("retry_targets", []))
+        last_explained_rules = list(state.get("last_explained_rules", []))
+        confusion_level = int(state.get("confusion_level", 0) or 0)
+        retry_block_active = bool(state.get("retry_block_active", False))
+        practice_queue = list(state.get("practice_queue", []))
+        reinforcement_log = list(state.get("reinforcement_log", []))
+        concept_progress = dict(state.get("concept_progress", {}))
         retry_required = prior_retry_required
+        issues = analysis.get("issues", [])
+        recap_on_move = False
 
-        if prior_retry_required:
+        if analysis.get("error_type"):
+            last_error_type = analysis["error_type"]
+
+        if analysis.get("is_confusion"):
+            # Confusion route: repeat clearly before introducing new correction.
+            confusion_level += 1
+            retry_required = prior_retry_required
+            retry_block_active = prior_retry_required
+        elif prior_retry_required:
             if analysis["retry_success"]:
                 retry_required = False
                 retry_attempt = 0
                 retry_success_count += 1
-                if current_index < max(0, len(state.get("agenda_items", [])) - 1):
-                    current_index += 1
-                    current_goal = state.get("agenda_items", [current_goal])[current_index]
+                retry_targets = []
+                retry_block_active = False
+                confusion_level = 0
+                if session_phase == PHASE_REINFORCE:
+                    reinforcement_log.append(f"retry_success@turn_{state.get('current_turn_index', 0)}")
             else:
-                retry_required = True
                 retry_attempt += 1
+                if retry_attempt >= 2:
+                    # After 2 failed retries, recap now and re-queue concept for later reinforcement.
+                    retry_required = False
+                    retry_block_active = False
+                    recap_on_move = True
+                    retry_attempt = 0
+                    retry_targets = []
+                    if concept_plan:
+                        practice_queue.append(concept_plan[0]["id"])
+                else:
+                    retry_required = True
+                    retry_block_active = True
         else:
             if analysis["requires_retry"]:
                 retry_required = True
-                retry_attempt = 1
+                retry_attempt = 0
+                retry_block_active = True
                 if analysis["corrected_sentence"]:
                     last_corrected = analysis["corrected_sentence"]
+                retry_targets = [i.get("example", i.get("correct", "")) for i in issues if i.get("correct")]
+                last_explained_rules = [i.get("concept", "") for i in issues if i.get("concept")]
             else:
                 retry_required = False
                 retry_attempt = 0
+                retry_block_active = False
+                retry_targets = []
+                confusion_level = 0
 
         system_prompt = build_tutor_system_prompt(
             proficiency_level=state["proficiency_level"],
@@ -478,6 +726,10 @@ async def node_generate_response(state: TutorState) -> TutorState:
             rag_context=state.get("rag_context", ""),
             retry_required=retry_required,
             retry_attempt=retry_attempt,
+            selected_topics=state.get("selected_topics", []),
+            agenda_override_source=state.get("agenda_override_source", "auto"),
+            session_phase=session_phase,
+            focus_exclusive=strict_agenda and session_phase in (PHASE_TEACH_1, PHASE_TEACH_2),
         )
 
         # Inject correction into message history if needed
@@ -487,7 +739,28 @@ async def node_generate_response(state: TutorState) -> TutorState:
         severity = state.get("correction_severity", "minor")
         original = state.get("current_user_transcript", "")
 
-        if retry_required:
+        if analysis.get("is_confusion"):
+            if confusion_level <= 1:
+                confusion_instruction = (
+                    f"[CONFUSION STEP A: Active goal: {current_goal}. "
+                    "Repeat your previous instruction clearly and slower. "
+                    "Use nearly the same words. Do not correct grammar in this turn. "
+                    "Then ask: 'Did that make sense?']"
+                )
+            elif confusion_level == 2:
+                confusion_instruction = (
+                    f"[CONFUSION STEP B: Active goal: {current_goal}. "
+                    "Break the instruction into two short steps and give a 2-6 word scaffold. "
+                    "Still avoid grammar correction in this turn. Ask one yes/no check question.]"
+                )
+            else:
+                confusion_instruction = (
+                    f"[CONFUSION STEP C: Active goal: {current_goal}. "
+                    "Give one model answer, then ask learner to adapt it with one changed detail. "
+                    "Avoid introducing a new topic.]"
+                )
+            messages.append(HumanMessage(content=confusion_instruction))
+        elif retry_required:
             correction_target = last_corrected or analysis.get("corrected_sentence") or original
             grammar_concept = analysis.get("grammar_concept") or "grammar accuracy"
             explanation = analysis.get("explanation") or "Use the corrected structure and try again."
@@ -497,15 +770,43 @@ async def node_generate_response(state: TutorState) -> TutorState:
                     " If they seem stuck, provide a 2-6 word scaffold and ask them to complete the sentence."
                 )
 
+            issue_lines = []
+            for idx, issue in enumerate(issues, start=1):
+                issue_lines.append(
+                    f"Issue {idx}: '{issue.get('wrong')}' -> '{issue.get('correct')}'. "
+                    f"Why: {issue.get('why')}. Example: {issue.get('example')}"
+                )
+
             retry_instruction = (
                 f"[LEARNING LOOP ENFORCEMENT: Active goal: {current_goal}. "
                 f"Grammar focus: {grammar_concept}. "
                 f"Correct form to practice: '{correction_target}'. "
                 f"Explain briefly: {explanation}. "
-                f"Do not switch topic. Ask the learner to retry now." 
+                f"Address top mistakes now: {' | '.join(issue_lines) if issue_lines else 'N/A'}. "
+                f"Do not switch topic. Ask the learner to retry this exact sentence now." 
                 f"{scaffold}]"
             )
             messages.append(HumanMessage(content=retry_instruction))
+        elif issues:
+            teach_instruction = (
+                f"[TEACHING MOMENT: Active goal: {current_goal}. "
+                "You must correct up to 2 major mistakes from learner input, explain WHY each is wrong, "
+                "and give one smarter vocabulary alternative if lexical choice is weak. "
+                "Then ask learner to implement the correction in one sentence.]"
+            )
+            messages.append(HumanMessage(content=teach_instruction))
+        elif session_phase in (PHASE_TEACH_1, PHASE_TEACH_2):
+            concept_note = concept_plan[0] if session_phase == PHASE_TEACH_1 and concept_plan else (concept_plan[1] if len(concept_plan) > 1 else (concept_plan[0] if concept_plan else None))
+            if concept_note:
+                teaching_instruction = (
+                    f"[PHASE TEACHING: You are in {session_phase}. Teach concept '{concept_note['title']}'. "
+                    f"Include this reason sentence naturally: '{concept_note['reason_template']}'. "
+                    "Give one example and ask learner to apply it in their own sentence.]"
+                )
+                messages.append(HumanMessage(content=teaching_instruction))
+
+        if recap_on_move:
+            messages.append(HumanMessage(content="[RECAP: Learner could not complete retry after two attempts. Give a short recap of the rule and move to next agenda item.]"))
 
         if (
             correction
@@ -527,6 +828,13 @@ async def node_generate_response(state: TutorState) -> TutorState:
 
         response = await llm.ainvoke(full_messages)
         assistant_text = response.content.strip()
+
+        # Hard guard: if retry is required but model forgot to request retry, append deterministic retry request.
+        if retry_required:
+            retry_markers = ("retry", "repeat", "try again", "say")
+            if not any(marker in assistant_text.lower() for marker in retry_markers):
+                target = (retry_targets[0] if retry_targets else last_corrected or original or "the corrected sentence").strip()
+                assistant_text = f"{assistant_text}\nNow please repeat this exact corrected sentence: '{target}'."
 
         # Add to message history
         messages.append(AIMessage(content=assistant_text))
@@ -555,10 +863,21 @@ async def node_generate_response(state: TutorState) -> TutorState:
             "assistant_response": assistant_text,
             "current_goal": current_goal,
             "current_agenda_index": current_index,
+            "session_phase": session_phase,
+            "phase_turn_budget": phase_turn_budget,
+            "concept_plan": concept_plan,
+            "concept_progress": concept_progress,
             "retry_required": retry_required,
+            "retry_block_active": retry_block_active,
             "retry_attempt": retry_attempt,
             "retry_success_count": retry_success_count,
             "last_corrected_sentence": last_corrected,
+            "last_error_type": last_error_type,
+            "retry_targets": retry_targets,
+            "last_explained_rules": last_explained_rules,
+            "confusion_level": confusion_level,
+            "practice_queue": practice_queue,
+            "reinforcement_log": reinforcement_log,
         }
 
     except Exception as e:
@@ -604,71 +923,6 @@ _tutor_graph_full = build_tutor_graph(live_mode=False)
 _tutor_graph_live = build_tutor_graph(live_mode=True)
 
 
-def _track_background_task(task: asyncio.Task) -> None:
-    _post_turn_tasks.add(task)
-
-    def _cleanup(done_task: asyncio.Task) -> None:
-        _post_turn_tasks.discard(done_task)
-        try:
-            done_task.result()
-        except Exception as exc:
-            logger.error("Background tutor post-processing failed", extra={"error": str(exc)})
-
-    task.add_done_callback(_cleanup)
-
-
-async def _run_post_response_pipeline(
-    *,
-    session_id: str,
-    user_id: str,
-    turn_id: str,
-    transcript: str,
-) -> None:
-    """
-    Run scoring, correction, and memory updates after the first live reply.
-    This keeps turn latency low while preserving analytics and personalization.
-    """
-    scores = await run_score_turn(
-        turn_id=turn_id,
-        session_id=session_id,
-        transcript=transcript,
-        audio_url=None,
-    )
-
-    await log_agent_action(
-        agent_name="scoring_agent",
-        action="score_turn",
-        input_data={"transcript": transcript[:100]},
-        output_data={
-            "pronunciation": scores.pronunciation,
-            "fluency": scores.fluency,
-            "grammar": scores.grammar,
-            "vocabulary": scores.vocabulary,
-        },
-        session_id=session_id,
-        turn_id=turn_id,
-    )
-
-    await run_correct_turn(
-        turn_id=turn_id,
-        session_id=session_id,
-        transcript=transcript,
-        grammar_errors=scores.grammar_errors,
-        vocabulary_suggestions=scores.vocabulary_suggestions,
-    )
-
-    await run_store_memory(
-        user_id=user_id,
-        session_id=session_id,
-        turn_id=turn_id,
-        transcript=transcript,
-        grammar_errors=scores.grammar_errors,
-        vocabulary_suggestions=scores.vocabulary_suggestions,
-        weak_phonemes=scores.weak_phonemes_detected,
-        mti_flags=scores.mti_flags,
-    )
-
-
 # ── Public entry point ──
 
 async def run_tutor_turn(
@@ -687,6 +941,19 @@ async def run_tutor_turn(
     retry_attempt: int = 0,
     retry_success_count: int = 0,
     last_corrected_sentence: str | None = None,
+    last_error_type: str | None = None,
+    retry_targets: list[str] | None = None,
+    last_explained_rules: list[str] | None = None,
+    confusion_level: int = 0,
+    selected_topics: list[str] | None = None,
+    agenda_override_source: str = "auto",
+    session_phase: str = PHASE_WARMUP,
+    phase_turn_budget: int = 0,
+    concept_plan: list[dict[str, str]] | None = None,
+    concept_progress: dict[str, Any] | None = None,
+    retry_block_active: bool = False,
+    practice_queue: list[str] | None = None,
+    reinforcement_log: list[str] | None = None,
     defer_post_processing: bool = False,
 ) -> dict:
     """
@@ -720,6 +987,19 @@ async def run_tutor_turn(
         "retry_attempt": retry_attempt,
         "retry_success_count": retry_success_count,
         "last_corrected_sentence": last_corrected_sentence,
+        "last_error_type": last_error_type,
+        "retry_targets": retry_targets or [],
+        "last_explained_rules": last_explained_rules or [],
+        "confusion_level": confusion_level,
+        "selected_topics": selected_topics or [],
+        "agenda_override_source": agenda_override_source,
+        "session_phase": session_phase,
+        "phase_turn_budget": phase_turn_budget,
+        "concept_plan": concept_plan or _build_concept_plan(selected_topics or []),
+        "concept_progress": concept_progress or {},
+        "retry_block_active": retry_block_active,
+        "practice_queue": practice_queue or [],
+        "reinforcement_log": reinforcement_log or [],
         "rag_context": "",
         "current_scores": {},
         "current_grammar_errors": [],
@@ -735,18 +1015,6 @@ async def run_tutor_turn(
 
     graph = _tutor_graph_live if defer_post_processing else _tutor_graph_full
     final = await graph.ainvoke(initial)
-
-    turn_id = final.get("current_turn_id")
-    if defer_post_processing and turn_id:
-        background_task = asyncio.create_task(
-            _run_post_response_pipeline(
-                session_id=session_id,
-                user_id=user_id,
-                turn_id=turn_id,
-                transcript=user_transcript,
-            )
-        )
-        _track_background_task(background_task)
 
     serialized: list[dict] = []
     for m in final["messages"]:
@@ -770,4 +1038,17 @@ async def run_tutor_turn(
         "retry_attempt": final.get("retry_attempt", 0),
         "retry_success_count": final.get("retry_success_count", retry_success_count),
         "last_corrected_sentence": final.get("last_corrected_sentence", last_corrected_sentence),
+        "last_error_type": final.get("last_error_type", last_error_type),
+        "retry_targets": final.get("retry_targets", retry_targets or []),
+        "last_explained_rules": final.get("last_explained_rules", last_explained_rules or []),
+        "confusion_level": final.get("confusion_level", confusion_level),
+        "selected_topics": final.get("selected_topics", selected_topics or []),
+        "agenda_override_source": final.get("agenda_override_source", agenda_override_source),
+        "session_phase": final.get("session_phase", session_phase),
+        "phase_turn_budget": final.get("phase_turn_budget", phase_turn_budget),
+        "concept_plan": final.get("concept_plan", concept_plan or []),
+        "concept_progress": final.get("concept_progress", concept_progress or {}),
+        "retry_block_active": final.get("retry_block_active", retry_block_active),
+        "practice_queue": final.get("practice_queue", practice_queue or []),
+        "reinforcement_log": final.get("reinforcement_log", reinforcement_log or []),
     }

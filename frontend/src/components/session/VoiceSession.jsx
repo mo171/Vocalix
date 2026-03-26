@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState } from 'react'
 import SessionTopbar from './SessionTopbar'
 import ParticipantPanel from './ParticipantPanel'
 import TranscriptPill from './TranscriptPill'
@@ -30,21 +30,8 @@ export default function VoiceSession({
   agentSpeaking = false,
   userSpeaking = false,
 }) {
-  const [elapsed, setElapsed] = useState(0)
   const [micOn, setMicOn] = useState(true)
   const [camOn, setCamOn] = useState(false)
-  const timerRef = useRef(null)
-
-  useEffect(() => {
-    timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000)
-    return () => clearInterval(timerRef.current)
-  }, [])
-
-  const formatTime = (s) => {
-    const m = Math.floor(s / 60).toString().padStart(2, '0')
-    const sec = (s % 60).toString().padStart(2, '0')
-    return `${m}:${sec}`
-  }
 
   return (
     <div
@@ -54,7 +41,6 @@ export default function VoiceSession({
       {/* ── Top bar ── */}
       <SessionTopbar
         title={sessionId ? `${sessionTitle} • ${sessionId}` : sessionTitle}
-        elapsed={formatTime(elapsed)}
         accentColor={accentColor}
       />
 

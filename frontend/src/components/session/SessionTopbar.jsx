@@ -1,4 +1,24 @@
+import { useEffect, useState } from 'react'
+
+function formatElapsed(seconds) {
+  const minutes = Math.floor(seconds / 60).toString().padStart(2, '0')
+  const remainingSeconds = (seconds % 60).toString().padStart(2, '0')
+  return `${minutes}:${remainingSeconds}`
+}
+
 export default function SessionTopbar({ title, elapsed, accentColor }) {
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setElapsedSeconds((value) => value + 1)
+    }, 1000)
+
+    return () => clearInterval(timer)
+  }, [])
+
+  const elapsedLabel = elapsed || formatElapsed(elapsedSeconds)
+
   return (
     <div
       className="flex shrink-0 items-center justify-between px-3 py-3 sm:px-5 sm:py-3.5"
@@ -18,7 +38,7 @@ export default function SessionTopbar({ title, elapsed, accentColor }) {
             Live
           </span>
           <span className="ml-1 text-[10px] font-mono sm:text-xs" style={{ color: '#94a3b8' }}>
-            {elapsed}
+            {elapsedLabel}
           </span>
         </div>
       </div>

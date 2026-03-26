@@ -1,5 +1,6 @@
 'use client'
 
+import { memo } from 'react'
 import { useEffect, useRef } from 'react'
 
 function WaveformBars({ speaking, color }) {
@@ -26,7 +27,7 @@ function WaveformBars({ speaking, color }) {
   }, [speaking])
 
   return (
-    <div className="flex h-9 items-end gap-[3px]">
+    <div className="flex h-9 items-end gap-0.75">
       {baseHeights.map((_, i) => (
         <div
           key={i}
@@ -44,7 +45,7 @@ function WaveformBars({ speaking, color }) {
   )
 }
 
-export default function ParticipantPanel({
+function ParticipantPanel({
   label,
   isUser,
   speaking,
@@ -54,7 +55,7 @@ export default function ParticipantPanel({
 }) {
   return (
     <div
-      className="relative flex min-h-[260px] flex-1 flex-col overflow-hidden rounded-2xl md:min-h-0"
+      className="relative flex min-h-65 flex-1 flex-col overflow-hidden rounded-2xl md:min-h-0"
       style={{
         background: isUser ? '#161b27' : '#12141f',
         border: isUser
@@ -146,3 +147,5 @@ export default function ParticipantPanel({
     </div>
   )
 }
+
+export default memo(ParticipantPanel)

@@ -7,7 +7,7 @@ import { BarChart3, GraduationCap, LayoutGrid, MessageCircleMore, UserRound } fr
 const items = [
   { label: 'Home', href: '/dashboard', Icon: LayoutGrid },
   { label: 'Tutor', href: '/tutor', Icon: GraduationCap },
-  { label: 'Chat', href: '/chat/new', Icon: MessageCircleMore },
+  { label: 'Chat', href: '/chat', Icon: MessageCircleMore },
   { label: 'Progress', href: '/progress', Icon: BarChart3 },
   { label: 'Profile', href: '/profile', Icon: UserRound },
 ]

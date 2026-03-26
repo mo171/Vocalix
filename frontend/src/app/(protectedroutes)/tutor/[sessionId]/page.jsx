@@ -9,6 +9,7 @@ import { apiPost } from '@/lib/api'
 
 const TUTOR_ASSISTANT_ID = process.env.NEXT_PUBLIC_VAPI_TUTOR_ASSISTANT_ID
 const VAPI_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY
+const CONNECT_TIMEOUT_MS = 20000
 
 const QUICK_TOPICS = [
   'Grammar',
@@ -39,6 +40,14 @@ function parseAgendaTopics(freeText, selected) {
 function TutorSessionInner({ sessionId, user }) {
   const router = useRouter()
   const vapiRef = useRef(null)
+  const mountedRef = useRef(false)
+  const routerRef = useRef(router)
+  const timeoutRef = useRef(null)
+  const transcriptTimeoutRef = useRef(null)
+  const activeCallRef = useRef(false)
+  const latestCallIdRef = useRef(null)
+  const hasNavigatedRef = useRef(false)
+  const agendaTopicsRef = useRef([])
 
   const [sessionReady, setSessionReady] = useState(false)
   const [connectionError, setConnectionError] = useState(null)
@@ -65,73 +74,143 @@ function TutorSessionInner({ sessionId, user }) {
       return
     }
     setAgendaError(null)
+    agendaTopicsRef.current = topics
     setAgendaTopics(topics)
     setAgendaReady(true)
   }
 
-  useEffect(() => {
-    if (!agendaReady || !agendaTopics.length) return
+  const safeSetState = (setter) => {
+    if (!mountedRef.current) return
+    setter()
+  }
 
+  const clearConnectTimeout = () => {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current)
+      timeoutRef.current = null
+    }
+  }
+
+  const clearTranscriptTimeout = () => {
+    if (transcriptTimeoutRef.current) {
+      clearTimeout(transcriptTimeoutRef.current)
+      transcriptTimeoutRef.current = null
+    }
+  }
+
+  const navigateToReport = (callId) => {
+    if (hasNavigatedRef.current) return
+    hasNavigatedRef.current = true
+
+    if (callId) {
+      routerRef.current.push(`/tutor/report/${sessionId}?call_id=${encodeURIComponent(callId)}`)
+      return
+    }
+
+    routerRef.current.push(`/tutor/report/${sessionId}`)
+  }
+
+  useEffect(() => {
+    routerRef.current = router
+  }, [router])
+
+  useEffect(() => {
+    const topics = agendaTopicsRef.current
+    if (!agendaReady || !topics.length) return
+
+    mountedRef.current = true
     let cancelled = false
+    hasNavigatedRef.current = false
+    activeCallRef.current = false
+    safeSetState(() => setConnectionError(null))
+
+    const startConnectTimeout = (vapi) => {
+      clearConnectTimeout()
+      timeoutRef.current = setTimeout(() => {
+        if (cancelled || activeCallRef.current) return
+        safeSetState(() => {
+          setConnectionError('Connection timed out. Please retry the session.')
+          setSessionReady(false)
+        })
+        try {
+          void vapi.stop?.()
+        } catch {}
+      }, CONNECT_TIMEOUT_MS)
+    }
 
     const vapi = new Vapi(VAPI_PUBLIC_KEY)
     vapiRef.current = vapi
 
     const onError = (error) => {
       console.error('❌ [VAPI][Tutor] error', error)
-      if (!cancelled) setConnectionError(error?.message || 'Voice connection error.')
+      if (cancelled) return
+      clearConnectTimeout()
+      safeSetState(() => setConnectionError(error?.message || 'Voice connection error.'))
     }
+
     const onCallStart = (payload) => {
       console.log('📞 [VAPI][Tutor] call-start payload', payload)
+      clearConnectTimeout()
+      activeCallRef.current = true
       const callId = payload?.call?.id || payload?.id || null
       if (callId) {
+        latestCallIdRef.current = callId
         setVapiCallId(callId)
         console.info('✅ [VAPI][Tutor] call started', { callId, sessionId })
         void apiPost('/sessions/agenda/precall', {
           user_id: user.id,
-          selected_topics: agendaTopics,
+          selected_topics: topics,
           vapi_call_id: callId,
         }).catch((error) => {
           console.warn('⚠️ [Tutor] failed to attach agenda to active call', error)
         })
       }
-      if (!cancelled) setSessionReady(true)
+      safeSetState(() => setSessionReady(true))
     }
+
     const onCallEnd = (payload) => {
       console.log('🛑 [VAPI][Tutor] call-end payload', payload)
-      const endingCallId = payload?.call?.id || payload?.id || vapiCallId || null
+      clearConnectTimeout()
+      activeCallRef.current = false
+
+      const endingCallId = payload?.call?.id || payload?.id || latestCallIdRef.current || null
       console.info('ℹ️ [VAPI][Tutor] redirecting to report', {
         routeSessionId: sessionId,
         vapiCallId: endingCallId,
       })
-      setSessionReady(false)
-      if (endingCallId) {
-        router.push(`/tutor/report/${sessionId}?call_id=${encodeURIComponent(endingCallId)}`)
-      } else {
-        router.push(`/tutor/report/${sessionId}`)
-      }
+      safeSetState(() => setSessionReady(false))
+      navigateToReport(endingCallId)
     }
-    const onSpeechStart = () => setAgentSpeaking(true)
-    const onSpeechEnd = () => setAgentSpeaking(false)
+
+    const onSpeechStart = () => safeSetState(() => setAgentSpeaking(true))
+    const onSpeechEnd = () => safeSetState(() => setAgentSpeaking(false))
+
     const onMessage = (msg) => {
       console.log('📨 [VAPI][Tutor] message payload', msg)
       if (msg?.type === 'transcript' && msg?.role === 'user') {
-        setUserSpeaking(msg.transcriptType === 'partial')
+        safeSetState(() => setUserSpeaking(msg.transcriptType === 'partial'))
       }
       if (msg?.type === 'status-update') {
         const callId = msg?.call?.id || msg?.callId || null
         if (callId) {
+          latestCallIdRef.current = callId
           setVapiCallId(callId)
           console.info('ℹ️ [VAPI][Tutor] status update', { callId, status: msg?.status })
         }
       }
       if (msg?.type === 'correction' && msg?.correction) {
-        setTranscript({
-          original: msg.original || '',
-          corrected: msg.correction,
-          tag: 'Grammar',
+        safeSetState(() => {
+          setTranscript({
+            original: msg.original || '',
+            corrected: msg.correction,
+            tag: 'Grammar',
+          })
         })
-        setTimeout(() => setTranscript(null), 6000)
+
+        clearTranscriptTimeout()
+        transcriptTimeoutRef.current = setTimeout(() => {
+          safeSetState(() => setTranscript(null))
+        }, 6000)
       }
     }
 
@@ -146,38 +225,59 @@ function TutorSessionInner({ sessionId, user }) {
       try {
         await apiPost('/sessions/agenda/precall', {
           user_id: user.id,
-          selected_topics: agendaTopics,
+          selected_topics: topics,
         })
 
         await navigator.mediaDevices.getUserMedia({ audio: true })
         if (cancelled) return
+        startConnectTimeout(vapi)
         await vapi.start(TUTOR_ASSISTANT_ID, {
           metadata: {
             user_id: user.id,
             session_type: 'tutor',
             route_session_id: sessionId,
-            selected_topics: agendaTopics,
+            selected_topics: topics,
           },
         })
       } catch (err) {
         console.error('❌ [VAPI][Tutor] mic or start error', err)
+        clearConnectTimeout()
         if (!cancelled) {
-          setConnectionError(err?.message || 'Microphone or call setup failed.')
+          safeSetState(() => setConnectionError(err?.message || 'Microphone or call setup failed.'))
         }
       }
     })()
 
     return () => {
       cancelled = true
+      mountedRef.current = false
+      activeCallRef.current = false
+      clearConnectTimeout()
+      clearTranscriptTimeout()
+
+      try {
+        vapi.off?.('error', onError)
+        vapi.off?.('call-start', onCallStart)
+        vapi.off?.('call-end', onCallEnd)
+        vapi.off?.('speech-start', onSpeechStart)
+        vapi.off?.('speech-end', onSpeechEnd)
+        vapi.off?.('message', onMessage)
+      } catch {}
+
       try {
         vapi.removeAllListeners?.()
       } catch {}
+
       void vapi.stop?.()
       vapiRef.current = null
     }
-  }, [sessionId, user.id, router, agendaReady, agendaTopics])
+  }, [agendaReady, sessionId, user.id])
 
   const handleEnd = () => {
+    clearConnectTimeout()
+    clearTranscriptTimeout()
+    activeCallRef.current = false
+
     try {
       vapiRef.current?.end?.()
     } catch (e) {
@@ -185,7 +285,7 @@ function TutorSessionInner({ sessionId, user }) {
       void vapiRef.current?.stop?.()
     }
     setSessionReady(false)
-    router.push('/tutor')
+    routerRef.current.push('/tutor')
   }
 
   if (connectionError) {

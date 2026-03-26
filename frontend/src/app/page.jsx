@@ -1,5 +1,7 @@
+
 import Navbar from '@/components/landing/Navbar'
 import HeroSection from '@/components/landing/HeroSection'
+import LearningPathSectionResponsive from '@/components/learning-path/LearningPathSectionResponsive'
 import TestimonialsSection from '@/components/landing/TestimonialsSection'
 import FeaturesSection from '@/components/landing/FeaturesSection'
 import PricingSection from '@/components/landing/PricingSection'
@@ -11,7 +13,7 @@ export default function LandingPage() {
     <main className="min-h-screen bg-surface overflow-x-hidden">
       <Navbar />
       <HeroSection />
-      <div id="learning-path" className="relative -top-24" aria-hidden="true" />
+      <LearningPathSectionResponsive />
       <TestimonialsSection />
       <FeaturesSection />
       <PricingSection />

@@ -137,7 +137,7 @@ export default function WorkbenchPage() {
         duration_ms: Math.max(1, Math.round(recordingDurationMs)),
       });
 
-      router.push(`/workbench/task/result/${result.recording_id}`);
+      router.push("/workbench/session");
     } catch (error) {
       setSubmitError(error.message || "Failed to analyze recording");
     }

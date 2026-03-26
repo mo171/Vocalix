@@ -8,8 +8,9 @@ export default function Footer() {
     <footer className="bg-[#f8f9fd] px-6 py-12">
       <div className="landing-shell flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
         <div>
-          <p className="mb-2 font-display text-[38px] font-extrabold tracking-[-0.02em] text-[#32439a] md:text-[36px]">Vocalyx</p>
+          <p className="landing-display mb-2 text-[38px] font-extrabold tracking-[-0.02em] text-[#32439a] md:text-[36px]">Vocalyx</p>
           <p className="text-[16px] uppercase tracking-[0.03em] text-[#657594]">© 2024 Vocalyx AI. Master English fluency.</p>
+          <div className="landing-divider-gradient mt-4 max-w-[280px]" />
         </div>
 
         <nav className="flex flex-wrap gap-x-8 gap-y-3">

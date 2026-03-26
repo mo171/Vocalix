@@ -39,9 +39,13 @@ export default function PricingSection() {
     <section id="pricing" className="landing-soft-section py-24 md:px-6 md:py-28">
       <div className="landing-shell max-md:w-[calc(100%-32px)]">
         <div className="mb-14 text-center">
-          <h2 className="font-display text-[44px] font-extrabold tracking-[-0.03em] text-[#1f2a44] md:text-[52px]">
-            Simple, Affordable Pricing
+          <div className="landing-section-tag mx-auto w-fit">Choose your plan</div>
+          <h2 className="landing-display mt-4 text-[44px] font-extrabold tracking-[-0.03em] text-[#1f2a44] md:text-[52px]">
+            Pick Your Adventure Mode
           </h2>
+          <p className="mx-auto mt-3 max-w-[660px] text-[16px] text-[#5d6c8f] md:text-[17px]">
+            Both paths lead to fluency. Pro just gets you there faster.
+          </p>
         </div>
 
         <div className="mx-auto grid max-w-[920px] grid-cols-1 items-stretch gap-8 md:grid-cols-2">
@@ -55,17 +59,24 @@ export default function PricingSection() {
                 }`}
             >
               {plan.badge && (
-                <div className="absolute left-6 right-6 top-0 -translate-y-1/2 border-t-4 border-[#4d44e8]">
-                  <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#4d44e8] px-7 py-1.5 text-[13px] font-bold uppercase tracking-wide text-white">
+                <div className="absolute right-5 top-5">
+                  <span className="inline-flex rotate-[8deg] rounded-full bg-[linear-gradient(90deg,#f4a43d_0%,#ffd37a_100%)] px-4 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#744706]">
                     {plan.badge}
                   </span>
                 </div>
               )}
 
               <div>
-                <p className="mb-4 font-display text-[32px] font-bold leading-tight text-[#1f2a44] md:text-[34px]">{plan.name}</p>
+                <p className="mb-4 landing-display text-[32px] font-bold leading-tight text-[#1f2a44] md:text-[34px]">
+                  {plan.highlight ? 'Pro Mode' : 'Free Mode'}
+                </p>
+                <p className="mb-4 text-[14px] font-semibold text-[#5d6b8d]">
+                  {plan.highlight
+                    ? 'Unlock every training track and speed up your progress.'
+                    : 'Start your quest with no credit card required.'}
+                </p>
                 <div className="flex items-end gap-2">
-                  <span className="font-display text-[58px] font-extrabold leading-none tracking-[-0.03em] text-[#1f2a44] md:text-[56px]">{plan.price}</span>
+                  <span className="landing-display text-[58px] font-extrabold leading-none tracking-[-0.03em] text-[#1f2a44] md:text-[56px]">{plan.price}</span>
                   <span className="pb-2 text-[16px] text-[#4f5f82]">{plan.period}</span>
                 </div>
               </div>

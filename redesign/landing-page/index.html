@@ -1,0 +1,1305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Vocalyx | Level Up Your English</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800;900&family=Baloo+2:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --primary: #4a40e0;
+    --primary-dim: #3d30d4;
+    --primary-light: #9795ff;
+    --secondary: #6448b2;
+    --tertiary: #983772;
+    --tertiary-container: #fd8bca;
+    --surface: #f5f6ff;
+    --surface-low: #edf0ff;
+    --surface-container: #e1e8ff;
+    --surface-high: #d9e2fd;
+    --surface-highest: #d3dcf9;
+    --on-surface: #282f3f;
+    --on-surface-variant: #545b6d;
+    --outline: #a6adc1;
+    --gold: #f5a623;
+    --gold-light: #ffe082;
+    --xp-green: #22c55e;
+    --coin: #f59e0b;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--surface);
+    color: var(--on-surface);
+    font-family: 'Nunito', sans-serif;
+    overflow-x: hidden;
+  }
+
+  /* ========= ANIMATED BG ========= */
+  .game-bg {
+    position: fixed; inset: 0; z-index: -1;
+    background: linear-gradient(135deg, #f5f6ff 0%, #edf0ff 50%, #e1e8ff 100%);
+    overflow: hidden;
+  }
+  .pixel-grid {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(74,64,224,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(74,64,224,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+  .floating-shape {
+    position: absolute;
+    border-radius: 50%;
+    opacity: 0.12;
+    animation: floatShape 8s ease-in-out infinite;
+  }
+  .floating-shape:nth-child(2) { width:180px;height:180px;background:var(--primary);top:10%;left:5%;animation-delay:0s; }
+  .floating-shape:nth-child(3) { width:100px;height:100px;background:var(--tertiary-container);top:60%;right:8%;animation-delay:2s; }
+  .floating-shape:nth-child(4) { width:140px;height:140px;background:var(--secondary);bottom:15%;left:15%;animation-delay:4s; }
+  .floating-shape:nth-child(5) { width:80px;height:80px;background:var(--gold);top:35%;right:20%;animation-delay:1s; }
+  @keyframes floatShape {
+    0%,100% { transform: translateY(0) rotate(0deg); }
+    50% { transform: translateY(-25px) rotate(8deg); }
+  }
+
+  /* ========= NAV ========= */
+  nav {
+    position: fixed; top: 0; width: 100%; z-index: 100;
+    background: rgba(245,246,255,0.85);
+    backdrop-filter: blur(20px);
+    border-bottom: 2px solid rgba(74,64,224,0.1);
+    padding: 0 24px;
+  }
+  .nav-inner {
+    max-width: 1200px; margin: 0 auto;
+    display: flex; align-items: center; justify-content: space-between;
+    height: 68px;
+  }
+  .logo {
+    display: flex; align-items: center; gap: 10px;
+    text-decoration: none;
+  }
+  .logo-icon {
+    width: 40px; height: 40px;
+    background: linear-gradient(135deg, var(--primary), var(--secondary));
+    border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+    box-shadow: 0 4px 12px rgba(74,64,224,0.3);
+    position: relative;
+  }
+  .logo-icon::after {
+    content: '⭐';
+    position: absolute; top:-8px; right:-8px;
+    font-size: 14px;
+    animation: spinStar 3s linear infinite;
+  }
+  @keyframes spinStar { 0%{transform:rotate(0)} 100%{transform:rotate(360deg)} }
+  .logo-text {
+    font-family: 'Baloo 2', cursive;
+    font-size: 26px; font-weight: 800;
+    color: var(--primary);
+    letter-spacing: -0.5px;
+  }
+  .nav-links { display: flex; gap: 32px; }
+  .nav-links a {
+    text-decoration: none; color: var(--on-surface-variant);
+    font-weight: 700; font-size: 15px;
+    transition: color .2s;
+  }
+  .nav-links a:hover { color: var(--primary); }
+
+  /* XP Bar in nav */
+  .nav-xp {
+    display: flex; align-items: center; gap: 12px;
+  }
+  .xp-pill {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--surface-low);
+    border: 2px solid rgba(74,64,224,0.15);
+    border-radius: 999px; padding: 4px 14px 4px 8px;
+  }
+  .xp-avatar {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--primary-light), var(--primary));
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+  }
+  .xp-info { display: flex; flex-direction: column; line-height: 1.1; }
+  .xp-label { font-size: 10px; font-weight: 700; color: var(--on-surface-variant); text-transform: uppercase; letter-spacing:.5px; }
+  .xp-bar-wrap { width: 60px; height: 5px; background: var(--surface-highest); border-radius: 99px; overflow: hidden; }
+  .xp-bar-fill { height: 100%; width: 40%; background: linear-gradient(90deg, var(--xp-green), #16a34a); border-radius: 99px; animation: xpPulse 2s ease-in-out infinite; }
+  @keyframes xpPulse { 0%,100%{opacity:1} 50%{opacity:.7} }
+
+  .btn-cta {
+    background: linear-gradient(135deg, var(--primary), var(--primary-dim));
+    color: white; border: none; cursor: pointer;
+    font-family: 'Nunito', sans-serif;
+    font-weight: 800; font-size: 15px;
+    padding: 10px 22px;
+    border-radius: 999px;
+    box-shadow: 0 4px 16px rgba(74,64,224,0.35), inset 0 -3px 0 rgba(0,0,0,0.15);
+    transition: transform .15s, box-shadow .15s;
+    letter-spacing: .2px;
+  }
+  .btn-cta:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(74,64,224,0.45), inset 0 -3px 0 rgba(0,0,0,0.15); }
+  .btn-cta:active { transform: translateY(1px); box-shadow: 0 2px 8px rgba(74,64,224,0.3), inset 0 -1px 0 rgba(0,0,0,0.1); }
+
+  /* ========= HERO ========= */
+  .hero {
+    min-height: 100vh;
+    display: flex; align-items: center;
+    padding: 100px 24px 60px;
+    max-width: 1200px; margin: 0 auto;
+  }
+  .hero-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 60px; align-items: center; width: 100%;
+  }
+  .hero-badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: linear-gradient(135deg, rgba(74,64,224,0.1), rgba(100,72,178,0.1));
+    border: 2px solid rgba(74,64,224,0.2);
+    border-radius: 999px; padding: 6px 16px;
+    font-size: 13px; font-weight: 800;
+    color: var(--primary);
+    margin-bottom: 20px;
+    text-transform: uppercase; letter-spacing: 1px;
+  }
+  .badge-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--xp-green);
+    box-shadow: 0 0 8px var(--xp-green);
+    animation: blink 1.5s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+  .hero h1 {
+    font-family: 'Baloo 2', cursive;
+    font-size: clamp(40px, 5vw, 64px);
+    font-weight: 800; line-height: 1.1;
+    color: var(--on-surface);
+    margin-bottom: 20px;
+  }
+  .hero h1 .highlight {
+    color: transparent;
+    background: linear-gradient(135deg, var(--primary), var(--tertiary));
+    -webkit-background-clip: text; background-clip: text;
+    position: relative;
+  }
+  .hero p {
+    font-size: 18px; color: var(--on-surface-variant);
+    line-height: 1.6; max-width: 480px; margin-bottom: 32px;
+    font-weight: 600;
+  }
+
+  /* Streak / stats row */
+  .hero-stats {
+    display: flex; gap: 16px; margin-bottom: 32px;
+    flex-wrap: wrap;
+  }
+  .stat-chip {
+    display: flex; align-items: center; gap: 8px;
+    background: white;
+    border: 2px solid var(--surface-high);
+    border-radius: 16px; padding: 10px 16px;
+    box-shadow: 0 2px 12px rgba(74,64,224,0.08);
+    transition: transform .2s;
+  }
+  .stat-chip:hover { transform: translateY(-3px); }
+  .stat-icon { font-size: 22px; }
+  .stat-num { font-family: 'Baloo 2', cursive; font-size: 20px; font-weight: 800; color: var(--on-surface); line-height: 1; }
+  .stat-label { font-size: 11px; font-weight: 700; color: var(--on-surface-variant); text-transform: uppercase; letter-spacing:.5px; }
+
+  .hero-buttons {
+    display: flex; gap: 16px; flex-wrap: wrap;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--primary), var(--primary-dim));
+    color: white; border: none; cursor: pointer;
+    font-family: 'Nunito', sans-serif;
+    font-weight: 800; font-size: 18px;
+    padding: 16px 32px;
+    border-radius: 20px;
+    box-shadow: 0 6px 24px rgba(74,64,224,0.4), inset 0 -4px 0 rgba(0,0,0,0.18);
+    transition: transform .15s, box-shadow .15s;
+    display: flex; align-items: center; gap: 10px;
+    text-decoration: none;
+  }
+  .btn-primary:hover { transform: translateY(-3px); box-shadow: 0 10px 30px rgba(74,64,224,0.5), inset 0 -4px 0 rgba(0,0,0,0.18); }
+  .btn-primary:active { transform: translateY(2px); box-shadow: 0 2px 10px rgba(74,64,224,0.3), inset 0 -1px 0 rgba(0,0,0,0.1); }
+
+  .btn-secondary {
+    background: white; color: var(--primary); border: 3px solid rgba(74,64,224,0.25);
+    cursor: pointer;
+    font-family: 'Nunito', sans-serif;
+    font-weight: 800; font-size: 18px;
+    padding: 16px 32px;
+    border-radius: 20px;
+    box-shadow: 0 3px 12px rgba(74,64,224,0.1);
+    transition: all .15s;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .btn-secondary:hover { background: var(--surface-low); transform: translateY(-2px); }
+
+  /* ========= HERO GAME PANEL ========= */
+  .hero-visual {
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .game-card {
+    background: white;
+    border-radius: 32px;
+    padding: 28px;
+    box-shadow: 0 20px 60px rgba(74,64,224,0.15), 0 0 0 3px rgba(74,64,224,0.08);
+    width: 100%; max-width: 420px;
+    position: relative;
+    animation: cardFloat 4s ease-in-out infinite;
+  }
+  @keyframes cardFloat { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-12px)} }
+
+  .game-card-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 20px;
+  }
+  .player-info { display: flex; align-items: center; gap: 12px; }
+  .player-avatar {
+    width: 48px; height: 48px; border-radius: 16px;
+    background: linear-gradient(135deg, var(--primary), var(--secondary));
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px;
+    box-shadow: 0 4px 12px rgba(74,64,224,0.3);
+    position: relative;
+  }
+  .level-badge {
+    position: absolute; bottom: -6px; right: -6px;
+    background: var(--gold);
+    color: white; font-size: 9px; font-weight: 900;
+    border-radius: 999px; padding: 2px 5px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+  }
+  .player-name { font-weight: 800; font-size: 16px; }
+  .player-sub { font-size: 12px; color: var(--on-surface-variant); font-weight: 600; }
+
+  .streak-badge {
+    display: flex; align-items: center; gap: 6px;
+    background: linear-gradient(135deg, #fff3e0, #ffe0b2);
+    border: 2px solid #f59e0b;
+    border-radius: 12px; padding: 6px 12px;
+  }
+  .streak-num { font-family: 'Baloo 2', cursive; font-size: 20px; font-weight: 800; color: #f59e0b; }
+  .streak-label { font-size: 10px; font-weight: 800; color: #b45309; text-transform: uppercase; letter-spacing:.5px; }
+
+  /* XP progress */
+  .xp-section { margin-bottom: 20px; }
+  .xp-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .xp-title { font-weight: 800; font-size: 13px; color: var(--on-surface-variant); text-transform: uppercase; letter-spacing:.5px; }
+  .xp-points { font-family: 'Baloo 2', cursive; font-size: 16px; font-weight: 800; color: var(--primary); }
+  .big-xp-bar { height: 14px; background: var(--surface-highest); border-radius: 99px; overflow: hidden; }
+  .big-xp-fill {
+    height: 100%; width: 65%;
+    background: linear-gradient(90deg, var(--primary-light), var(--primary));
+    border-radius: 99px;
+    position: relative;
+    animation: xpGrow 2s ease-out;
+  }
+  @keyframes xpGrow { from{width:0} to{width:65%} }
+  .big-xp-fill::after {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+    background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.4) 50%, transparent 100%);
+    animation: shimmer 2s ease-in-out infinite;
+  }
+  @keyframes shimmer { 0%{transform:translateX(-100%)} 100%{transform:translateX(200%)} }
+
+  /* Skill items */
+  .skills-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 10px; margin-bottom: 20px;
+  }
+  .skill-item {
+    background: var(--surface-low);
+    border-radius: 16px; padding: 12px;
+    display: flex; align-items: center; gap: 10px;
+    border: 2px solid transparent;
+    transition: border-color .2s;
+  }
+  .skill-item:hover { border-color: rgba(74,64,224,0.2); }
+  .skill-icon {
+    width: 38px; height: 38px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; flex-shrink: 0;
+  }
+  .skill-name { font-size: 12px; font-weight: 800; color: var(--on-surface); }
+  .skill-lvl { font-size: 10px; font-weight: 700; color: var(--on-surface-variant); }
+  .skill-mini-bar { height: 4px; background: var(--surface-highest); border-radius: 99px; margin-top: 3px; overflow: hidden; }
+  .skill-mini-fill { height: 100%; border-radius: 99px; }
+
+  /* Daily quest */
+  .quest-box {
+    background: linear-gradient(135deg, rgba(74,64,224,0.06), rgba(100,72,178,0.06));
+    border: 2px dashed rgba(74,64,224,0.2);
+    border-radius: 20px; padding: 14px;
+    display: flex; align-items: center; gap: 12px;
+    position: relative; overflow: hidden;
+  }
+  .quest-box::before {
+    content: '✨';
+    position: absolute; right: -5px; top: -8px;
+    font-size: 28px; opacity: .4;
+    animation: questSpin 4s ease-in-out infinite;
+  }
+  @keyframes questSpin { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(10deg)} }
+  .quest-icon { font-size: 28px; }
+  .quest-text { flex: 1; }
+  .quest-title { font-size: 12px; font-weight: 800; color: var(--on-surface-variant); text-transform: uppercase; letter-spacing:.5px; }
+  .quest-desc { font-size: 14px; font-weight: 700; color: var(--on-surface); }
+  .quest-reward {
+    display: flex; align-items: center; gap: 4px;
+    background: var(--gold-light); border-radius: 999px;
+    padding: 4px 10px; font-weight: 800; font-size: 13px; color: #92400e;
+  }
+
+  /* Floating badges */
+  .float-badge {
+    position: absolute;
+    background: white;
+    border-radius: 20px; padding: 10px 16px;
+    box-shadow: 0 8px 30px rgba(74,64,224,0.15);
+    border: 2px solid rgba(74,64,224,0.1);
+    font-weight: 800; font-size: 13px;
+    white-space: nowrap;
+    animation: badgeFloat 3s ease-in-out infinite;
+  }
+  .float-badge.top-left { top: -20px; left: -30px; animation-delay: .5s; }
+  .float-badge.bottom-right { bottom: -20px; right: -30px; animation-delay: 1.5s; }
+  @keyframes badgeFloat { 0%,100%{transform:translateY(0) rotate(-2deg)} 50%{transform:translateY(-8px) rotate(2deg)} }
+
+  /* ========= SECTION HEADINGS ========= */
+  .section-tag {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(74,64,224,0.08);
+    color: var(--primary); border-radius: 999px;
+    padding: 4px 14px; font-size: 12px; font-weight: 800;
+    text-transform: uppercase; letter-spacing: 1px;
+    margin-bottom: 12px;
+  }
+  section h2 {
+    font-family: 'Baloo 2', cursive;
+    font-size: clamp(30px, 4vw, 48px);
+    font-weight: 800; color: var(--on-surface);
+    line-height: 1.1;
+  }
+
+  /* ========= LEVELS / LEARNING PATH ========= */
+  .levels-section {
+    padding: 100px 24px;
+    background: white;
+    position: relative;
+    overflow: hidden;
+  }
+  .levels-section::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 4px;
+    background: linear-gradient(90deg, var(--primary), var(--tertiary), var(--secondary));
+  }
+  .levels-inner { max-width: 1200px; margin: 0 auto; }
+  .levels-header { text-align: center; margin-bottom: 60px; }
+
+  .path-container { position: relative; }
+  .path-line {
+    position: absolute; left: 50%; top: 0; bottom: 0;
+    width: 4px; background: var(--surface-high);
+    transform: translateX(-50%);
+    border-radius: 99px;
+  }
+  .path-line-fill {
+    width: 100%; height: 50%;
+    background: linear-gradient(180deg, var(--primary), var(--primary-light));
+    border-radius: 99px;
+    animation: pathGrow 3s ease-out;
+  }
+  @keyframes pathGrow { from{height:0} to{height:50%} }
+
+  .level-row {
+    display: flex; align-items: center;
+    gap: 40px; margin-bottom: 48px;
+    position: relative;
+  }
+  .level-row:nth-child(even) { flex-direction: row-reverse; }
+  .level-row:nth-child(even) .level-content { text-align: right; }
+
+  .level-node {
+    position: relative; z-index: 2;
+    flex-shrink: 0;
+    width: 80px; height: 80px; border-radius: 50%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer;
+    transition: transform .2s;
+  }
+  .level-node:hover { transform: scale(1.1); }
+  .level-node.done {
+    background: linear-gradient(135deg, var(--xp-green), #16a34a);
+    box-shadow: 0 6px 24px rgba(34,197,94,0.4), inset 0 -4px 0 rgba(0,0,0,0.15);
+  }
+  .level-node.active {
+    background: linear-gradient(135deg, var(--primary), var(--primary-dim));
+    box-shadow: 0 6px 24px rgba(74,64,224,0.45), inset 0 -4px 0 rgba(0,0,0,0.15);
+    animation: nodePulse 2s ease-in-out infinite;
+  }
+  @keyframes nodePulse {
+    0%,100%{box-shadow:0 6px 24px rgba(74,64,224,0.45),inset 0 -4px 0 rgba(0,0,0,0.15)}
+    50%{box-shadow:0 8px 32px rgba(74,64,224,0.7),0 0 0 8px rgba(74,64,224,0.1),inset 0 -4px 0 rgba(0,0,0,0.15)}
+  }
+  .level-node.locked {
+    background: var(--surface-high);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1), inset 0 -3px 0 rgba(0,0,0,0.08);
+  }
+  .level-node-icon { font-size: 28px; }
+  .level-node-num { font-family: 'Baloo 2', cursive; font-size: 11px; font-weight: 800; color: rgba(255,255,255,0.8); }
+  .level-node.locked .level-node-num { color: var(--outline); }
+
+  .level-content {
+    flex: 1; background: white;
+    border-radius: 24px; padding: 20px 24px;
+    border: 2px solid var(--surface-high);
+    box-shadow: 0 4px 20px rgba(74,64,224,0.06);
+    transition: transform .2s, box-shadow .2s;
+  }
+  .level-content:hover { transform: translateY(-4px); box-shadow: 0 12px 40px rgba(74,64,224,0.12); }
+  .level-tag {
+    display: inline-block; font-size: 10px; font-weight: 800;
+    text-transform: uppercase; letter-spacing: 1px;
+    border-radius: 999px; padding: 3px 10px; margin-bottom: 8px;
+  }
+  .tag-done { background: rgba(34,197,94,0.1); color: #16a34a; }
+  .tag-active { background: rgba(74,64,224,0.1); color: var(--primary); }
+  .tag-locked { background: var(--surface-highest); color: var(--outline); }
+  .level-title { font-family: 'Baloo 2', cursive; font-size: 20px; font-weight: 800; margin-bottom: 6px; }
+  .level-desc { font-size: 14px; color: var(--on-surface-variant); font-weight: 600; line-height: 1.5; }
+  .level-xp-reward {
+    display: inline-flex; align-items: center; gap: 6px;
+    margin-top: 10px; font-weight: 800; font-size: 13px;
+    color: var(--primary);
+  }
+
+  /* ========= FEATURES ========= */
+  .features-section {
+    padding: 100px 24px;
+    background: var(--surface);
+  }
+  .features-inner { max-width: 1200px; margin: 0 auto; }
+  .features-header { text-align: center; margin-bottom: 60px; }
+
+  .features-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 24px;
+  }
+  .feature-card {
+    background: white; border-radius: 28px;
+    padding: 28px; border: 2px solid var(--surface-high);
+    box-shadow: 0 4px 20px rgba(74,64,224,0.05);
+    transition: transform .2s, box-shadow .2s, border-color .2s;
+    position: relative; overflow: hidden;
+  }
+  .feature-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 4px;
+    border-radius: 28px 28px 0 0;
+    opacity: 0; transition: opacity .2s;
+  }
+  .feature-card:hover { transform: translateY(-6px); box-shadow: 0 16px 48px rgba(74,64,224,0.12); border-color: rgba(74,64,224,0.2); }
+  .feature-card:hover::before { opacity: 1; }
+  .fc1::before { background: linear-gradient(90deg, var(--primary), var(--primary-light)); }
+  .fc2::before { background: linear-gradient(90deg, var(--secondary), var(--tertiary-container)); }
+  .fc3::before { background: linear-gradient(90deg, var(--tertiary), #ee7ebc); }
+  .fc4::before { background: linear-gradient(90deg, var(--gold), var(--gold-light)); }
+
+  .feature-icon-wrap {
+    width: 60px; height: 60px; border-radius: 20px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 28px; margin-bottom: 20px;
+  }
+  .fi1 { background: rgba(74,64,224,0.1); }
+  .fi2 { background: rgba(100,72,178,0.1); }
+  .fi3 { background: rgba(152,55,114,0.1); }
+  .fi4 { background: rgba(245,166,35,0.1); }
+
+  .feature-title { font-family: 'Baloo 2', cursive; font-size: 20px; font-weight: 800; margin-bottom: 8px; }
+  .feature-desc { font-size: 14px; color: var(--on-surface-variant); font-weight: 600; line-height: 1.6; }
+  .feature-xp-tag {
+    margin-top: 16px; display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(74,64,224,0.06); color: var(--primary);
+    border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 800;
+  }
+
+  /* ========= TESTIMONIALS ========= */
+  .testi-section {
+    padding: 100px 24px;
+    background: linear-gradient(135deg, var(--surface-low) 0%, white 100%);
+    position: relative;
+  }
+  .testi-inner { max-width: 1200px; margin: 0 auto; }
+  .testi-header { text-align: center; margin-bottom: 60px; }
+
+  .testi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
+  .testi-card {
+    background: white; border-radius: 28px; padding: 28px;
+    border: 2px solid var(--surface-high);
+    box-shadow: 0 4px 20px rgba(74,64,224,0.06);
+    transition: transform .2s;
+    position: relative;
+  }
+  .testi-card:hover { transform: translateY(-6px); }
+
+  .testi-rank {
+    position: absolute; top: -12px; right: 20px;
+    background: linear-gradient(135deg, var(--gold), #d97706);
+    color: white; border-radius: 999px;
+    padding: 4px 14px; font-size: 11px; font-weight: 800;
+    text-transform: uppercase; letter-spacing: .5px;
+    box-shadow: 0 4px 12px rgba(245,166,35,0.4);
+  }
+  .testi-user { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+  .testi-avatar {
+    width: 52px; height: 52px; border-radius: 16px; object-fit: cover;
+    border: 3px solid var(--surface-high);
+  }
+  .testi-name { font-family: 'Baloo 2', cursive; font-size: 18px; font-weight: 800; }
+  .testi-role { font-size: 12px; color: var(--on-surface-variant); font-weight: 600; }
+  .testi-level {
+    display: flex; align-items: center; gap: 6px;
+    margin-top: 4px;
+  }
+  .level-pip { width: 8px; height: 8px; border-radius: 2px; }
+  .l1{background:var(--xp-green)} .l2{background:var(--xp-green)} .l3{background:var(--xp-green)} .l4{background:var(--xp-green)} .l5{background:var(--primary)} .l6{background:var(--surface-highest)}
+  .testi-quote { font-size: 15px; color: var(--on-surface); font-weight: 600; line-height: 1.6; font-style: italic; margin-bottom: 16px; }
+  .testi-stars { display: flex; gap: 4px; color: var(--gold); font-size: 16px; }
+
+  .testi-achievement {
+    margin-top: 14px; display: flex; align-items: center; gap: 8px;
+    background: var(--surface-low); border-radius: 12px; padding: 8px 12px;
+  }
+  .ach-icon { font-size: 18px; }
+  .ach-text { font-size: 12px; font-weight: 700; color: var(--on-surface-variant); }
+
+  /* ========= PRICING ========= */
+  .pricing-section {
+    padding: 100px 24px;
+    background: white;
+  }
+  .pricing-inner { max-width: 900px; margin: 0 auto; }
+  .pricing-header { text-align: center; margin-bottom: 60px; }
+
+  .pricing-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+  .pricing-card {
+    border-radius: 32px; padding: 36px;
+    border: 3px solid var(--surface-high);
+    transition: transform .2s;
+  }
+  .pricing-card:hover { transform: translateY(-6px); }
+  .pc-free { background: var(--surface-low); }
+  .pc-pro {
+    background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
+    border-color: var(--primary);
+    box-shadow: 0 20px 60px rgba(74,64,224,0.35);
+    position: relative; overflow: hidden;
+  }
+  .pc-pro::before {
+    content: '🏆 MOST POPULAR';
+    position: absolute; top: 20px; right: -28px;
+    background: var(--gold); color: white;
+    font-size: 10px; font-weight: 900; padding: 5px 40px;
+    transform: rotate(35deg);
+    letter-spacing: 1px;
+  }
+  .pc-pro::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: url("data:image/svg+xml,%3Csvg width='40' height='40' viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='rgba(255,255,255,0.04)' fill-rule='evenodd'%3E%3Cpath d='M0 40L40 0H20L0 20M40 40V20L20 40'/%3E%3C/g%3E%3C/svg%3E");
+    z-index: 0;
+  }
+  .pc-pro > * { position: relative; z-index: 1; }
+
+  .plan-name { font-family: 'Baloo 2', cursive; font-size: 22px; font-weight: 800; margin-bottom: 6px; }
+  .pc-pro .plan-name { color: white; }
+  .plan-price-row { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; }
+  .plan-price { font-family: 'Baloo 2', cursive; font-size: 52px; font-weight: 800; line-height: 1; }
+  .pc-pro .plan-price { color: white; }
+  .plan-per { font-size: 16px; font-weight: 700; color: var(--on-surface-variant); }
+  .pc-pro .plan-per { color: rgba(255,255,255,0.7); }
+  .plan-tagline { font-size: 14px; font-weight: 600; color: var(--on-surface-variant); margin-bottom: 28px; }
+  .pc-pro .plan-tagline { color: rgba(255,255,255,0.8); }
+
+  .plan-features { list-style: none; display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; }
+  .plan-features li { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+  .pc-pro .plan-features li { color: rgba(255,255,255,0.9); }
+  .pc-pro .plan-features li .feat-icon { color: white; }
+  .feat-icon { font-size: 18px; }
+  .feat-icon.yes { color: var(--xp-green); }
+  .feat-icon.no { color: var(--outline); opacity: .5; }
+
+  .plan-btn {
+    width: 100%; padding: 16px; border-radius: 18px;
+    font-family: 'Nunito', sans-serif; font-weight: 800; font-size: 17px;
+    cursor: pointer; border: none; transition: all .15s;
+  }
+  .plan-btn-free {
+    background: white; color: var(--primary);
+    border: 3px solid rgba(74,64,224,0.2);
+    box-shadow: 0 3px 12px rgba(74,64,224,0.1);
+  }
+  .plan-btn-free:hover { background: var(--surface-low); }
+  .plan-btn-pro {
+    background: white; color: var(--primary);
+    box-shadow: 0 6px 24px rgba(0,0,0,0.2), inset 0 -3px 0 rgba(0,0,0,0.1);
+  }
+  .plan-btn-pro:hover { transform: translateY(-2px); box-shadow: 0 10px 32px rgba(0,0,0,0.25), inset 0 -3px 0 rgba(0,0,0,0.1); }
+
+  /* ========= CTA ========= */
+  .cta-section {
+    padding: 100px 24px;
+    background: var(--surface);
+  }
+  .cta-inner { max-width: 1200px; margin: 0 auto; }
+  .cta-box {
+    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dim) 50%, var(--secondary) 100%);
+    border-radius: 48px; padding: 80px 60px;
+    text-align: center; position: relative; overflow: hidden;
+    box-shadow: 0 30px 80px rgba(74,64,224,0.4);
+  }
+  .cta-confetti {
+    position: absolute; inset: 0; pointer-events: none;
+    overflow: hidden;
+  }
+  .confetti-piece {
+    position: absolute;
+    width: 8px; height: 8px; border-radius: 2px;
+    animation: confettiFall 6s linear infinite;
+  }
+  @keyframes confettiFall {
+    0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
+    100% { transform: translateY(600px) rotate(720deg); opacity: 0; }
+  }
+  .cta-box h2 {
+    font-family: 'Baloo 2', cursive;
+    font-size: clamp(30px, 5vw, 56px);
+    font-weight: 800; color: white;
+    margin-bottom: 16px; line-height: 1.1;
+  }
+  .cta-box p { font-size: 18px; color: rgba(255,255,255,0.8); font-weight: 600; margin-bottom: 40px; }
+
+  .cta-buttons { display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; }
+  .btn-white {
+    background: white; color: var(--primary);
+    border: none; cursor: pointer;
+    font-family: 'Nunito', sans-serif; font-weight: 800; font-size: 18px;
+    padding: 18px 36px; border-radius: 22px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.2), inset 0 -4px 0 rgba(0,0,0,0.1);
+    transition: all .15s; display: flex; align-items: center; gap: 10px;
+  }
+  .btn-white:hover { transform: translateY(-3px); box-shadow: 0 12px 40px rgba(0,0,0,0.25), inset 0 -4px 0 rgba(0,0,0,0.1); }
+  .btn-ghost {
+    background: rgba(255,255,255,0.15); color: white;
+    border: 2px solid rgba(255,255,255,0.3); cursor: pointer;
+    font-family: 'Nunito', sans-serif; font-weight: 800; font-size: 18px;
+    padding: 18px 36px; border-radius: 22px;
+    backdrop-filter: blur(10px);
+    transition: all .15s;
+  }
+  .btn-ghost:hover { background: rgba(255,255,255,0.25); }
+
+  /* Achievement strip */
+  .achievement-strip {
+    display: flex; justify-content: center; gap: 20px; flex-wrap: wrap; margin-top: 40px;
+  }
+  .ach-badge {
+    display: flex; align-items: center; gap: 8px;
+    background: rgba(255,255,255,0.15); backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.25);
+    border-radius: 999px; padding: 8px 16px;
+    color: white; font-weight: 700; font-size: 14px;
+  }
+
+  /* ========= FOOTER ========= */
+  footer {
+    background: #f0f3ff;
+    border-top: 2px solid var(--surface-high);
+    padding: 60px 24px 30px;
+  }
+  .footer-inner { max-width: 1200px; margin: 0 auto; }
+  .footer-grid { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 40px; margin-bottom: 48px; }
+  .footer-brand { }
+  .footer-logo { font-family: 'Baloo 2', cursive; font-size: 28px; font-weight: 800; color: var(--primary); margin-bottom: 12px; }
+  .footer-tagline { font-size: 14px; color: var(--on-surface-variant); font-weight: 600; line-height: 1.6; max-width: 220px; }
+
+  .footer-col-title { font-family: 'Baloo 2', cursive; font-size: 16px; font-weight: 800; margin-bottom: 16px; color: var(--on-surface); }
+  .footer-links { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  .footer-links a { text-decoration: none; color: var(--on-surface-variant); font-weight: 600; font-size: 14px; transition: color .2s; }
+  .footer-links a:hover { color: var(--primary); }
+
+  .footer-bottom { display: flex; justify-content: space-between; align-items: center; padding-top: 28px; border-top: 2px solid var(--surface-high); flex-wrap: wrap; gap: 12px; }
+  .footer-copy { font-size: 13px; color: var(--on-surface-variant); font-weight: 600; }
+
+  /* ========= RESPONSIVE ========= */
+  @media (max-width: 768px) {
+    .nav-links { display: none; }
+    .hero-grid { grid-template-columns: 1fr; gap: 48px; }
+    .pricing-grid { grid-template-columns: 1fr; }
+    .footer-grid { grid-template-columns: 1fr 1fr; }
+    .level-row, .level-row:nth-child(even) { flex-direction: column; align-items: flex-start; }
+    .level-row:nth-child(even) .level-content { text-align: left; }
+    .path-line { display: none; }
+    .cta-box { padding: 48px 24px; }
+    .float-badge { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Animated BG -->
+<div class="game-bg">
+  <div class="pixel-grid"></div>
+  <div class="floating-shape"></div>
+  <div class="floating-shape"></div>
+  <div class="floating-shape"></div>
+  <div class="floating-shape"></div>
+</div>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-inner">
+    <a class="logo" href="#">
+      <div class="logo-icon">🎮</div>
+      <span class="logo-text">Vocalyx</span>
+    </a>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#path">Learning Path</a>
+      <a href="#testimonials">Hall of Fame</a>
+      <a href="#pricing">Pricing</a>
+    </div>
+    <div class="nav-xp">
+      <div class="xp-pill">
+        <div class="xp-avatar">🧑</div>
+        <div class="xp-info">
+          <span class="xp-label">Your XP</span>
+          <div class="xp-bar-wrap"><div class="xp-bar-fill"></div></div>
+        </div>
+      </div>
+      <button class="btn-cta">▶ Play Now</button>
+    </div>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section style="padding: 100px 24px 60px;">
+  <div class="hero-grid" style="max-width:1200px;margin:0 auto;">
+
+    <!-- Left -->
+    <div>
+      <div class="hero-badge"><div class="badge-dot"></div>10,000+ Players Levelling Up</div>
+      <h1 style="font-family:'Baloo 2',cursive;font-size:clamp(40px,5vw,64px);font-weight:800;line-height:1.1;margin-bottom:20px;">
+        Level Up Your English<br>
+        <span style="color:transparent;background:linear-gradient(135deg,var(--primary),var(--tertiary));-webkit-background-clip:text;background-clip:text;">One Quest at a Time</span>
+      </h1>
+      <p style="font-size:18px;color:var(--on-surface-variant);line-height:1.6;max-width:480px;margin-bottom:32px;font-weight:600;">
+        The AI-powered English game that rewards your progress, unlocks new skills, and turns fluency into a daily adventure.
+      </p>
+
+      <div class="hero-stats">
+        <div class="stat-chip">
+          <span class="stat-icon">🔥</span>
+          <div>
+            <div class="stat-num">47</div>
+            <div class="stat-label">Day Streak</div>
+          </div>
+        </div>
+        <div class="stat-chip">
+          <span class="stat-icon">⚡</span>
+          <div>
+            <div class="stat-num">3,240</div>
+            <div class="stat-label">XP Earned</div>
+          </div>
+        </div>
+        <div class="stat-chip">
+          <span class="stat-icon">🏆</span>
+          <div>
+            <div class="stat-num">Level 12</div>
+            <div class="stat-label">Conversationalist</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-buttons">
+        <button class="btn-primary">🎮 Start Your Quest <span style="font-size:20px">→</span></button>
+        <button class="btn-secondary">▶ Watch Demo</button>
+      </div>
+    </div>
+
+    <!-- Right: Game Card -->
+    <div class="hero-visual">
+      <div class="float-badge top-left">🎖️ +50 XP Earned!</div>
+      <div class="float-badge bottom-right">🔥 47-day Streak!</div>
+
+      <div class="game-card">
+        <div class="game-card-header">
+          <div class="player-info">
+            <div class="player-avatar">
+              🧑
+              <div class="level-badge">12</div>
+            </div>
+            <div>
+              <div class="player-name">Arjun K.</div>
+              <div class="player-sub">Conversationalist · League A</div>
+            </div>
+          </div>
+          <div class="streak-badge">
+            <span>🔥</span>
+            <div>
+              <div class="streak-num">47</div>
+              <div class="streak-label">Streak</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="xp-section">
+          <div class="xp-row">
+            <span class="xp-title">⚡ XP Progress to Level 13</span>
+            <span class="xp-points">3,240 / 5,000</span>
+          </div>
+          <div class="big-xp-bar"><div class="big-xp-fill"></div></div>
+        </div>
+
+        <div class="skills-grid">
+          <div class="skill-item">
+            <div class="skill-icon" style="background:rgba(74,64,224,0.1);">🎤</div>
+            <div>
+              <div class="skill-name">Speaking</div>
+              <div class="skill-lvl">Lvl 9 · Expert</div>
+              <div class="skill-mini-bar"><div class="skill-mini-fill" style="width:85%;background:var(--primary);"></div></div>
+            </div>
+          </div>
+          <div class="skill-item">
+            <div class="skill-icon" style="background:rgba(152,55,114,0.1);">👂</div>
+            <div>
+              <div class="skill-name">Listening</div>
+              <div class="skill-lvl">Lvl 7 · Advanced</div>
+              <div class="skill-mini-bar"><div class="skill-mini-fill" style="width:70%;background:var(--tertiary);"></div></div>
+            </div>
+          </div>
+          <div class="skill-item">
+            <div class="skill-icon" style="background:rgba(100,72,178,0.1);">🗣️</div>
+            <div>
+              <div class="skill-name">Pronunciation</div>
+              <div class="skill-lvl">Lvl 8 · Expert</div>
+              <div class="skill-mini-bar"><div class="skill-mini-fill" style="width:78%;background:var(--secondary);"></div></div>
+            </div>
+          </div>
+          <div class="skill-item">
+            <div class="skill-icon" style="background:rgba(245,166,35,0.1);">✍️</div>
+            <div>
+              <div class="skill-name">Grammar</div>
+              <div class="skill-lvl">Lvl 5 · Intermediate</div>
+              <div class="skill-mini-bar"><div class="skill-mini-fill" style="width:50%;background:var(--gold);"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="quest-box">
+          <div class="quest-icon">🗺️</div>
+          <div class="quest-text">
+            <div class="quest-title">Daily Quest</div>
+            <div class="quest-desc">Complete a 5-min AI conversation</div>
+          </div>
+          <div class="quest-reward">⭐ +80 XP</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- LEARNING PATH -->
+<section class="levels-section" id="path">
+  <div class="levels-inner">
+    <div class="levels-header">
+      <div class="section-tag">🗺️ Learning Path</div>
+      <h2>Your Journey to Fluency</h2>
+      <p style="color:var(--on-surface-variant);font-weight:600;margin-top:12px;max-width:500px;margin-left:auto;margin-right:auto;">
+        Complete levels, earn XP, unlock new challenges. Every step gets you closer to speaking English like a native.
+      </p>
+    </div>
+
+    <div class="path-container">
+      <div class="path-line"><div class="path-line-fill"></div></div>
+
+      <!-- Level 1 -->
+      <div class="level-row">
+        <div class="level-node done">
+          <div class="level-node-icon">✅</div>
+          <div class="level-node-num">DONE</div>
+        </div>
+        <div class="level-content" style="max-width:420px;">
+          <span class="level-tag tag-done">✓ Completed</span>
+          <div class="level-title">🌱 First Words</div>
+          <div class="level-desc">Basic greetings, self-introductions, and everyday phrases. Perfect for absolute beginners.</div>
+          <div class="level-xp-reward">⚡ +200 XP earned</div>
+        </div>
+      </div>
+
+      <!-- Level 2 -->
+      <div class="level-row">
+        <div class="level-node done">
+          <div class="level-node-icon">✅</div>
+          <div class="level-node-num">DONE</div>
+        </div>
+        <div class="level-content" style="max-width:420px;">
+          <span class="level-tag tag-done">✓ Completed</span>
+          <div class="level-title">💬 Small Talk Champion</div>
+          <div class="level-desc">Weather, hobbies, weekends. Nail casual conversations with confidence and natural flow.</div>
+          <div class="level-xp-reward">⚡ +350 XP earned</div>
+        </div>
+      </div>
+
+      <!-- Level 3 ACTIVE -->
+      <div class="level-row">
+        <div class="level-node active">
+          <div class="level-node-icon">⚔️</div>
+          <div class="level-node-num">YOU ARE HERE</div>
+        </div>
+        <div class="level-content" style="max-width:420px;border-color:var(--primary);border-width:2px;">
+          <span class="level-tag tag-active">▶ Current Level</span>
+          <div class="level-title">🎤 Conversation Warrior</div>
+          <div class="level-desc">Deep discussions, opinions, storytelling. Tackle complex topics with an AI conversation partner.</div>
+          <div class="level-xp-reward" style="color:var(--primary);">⚡ Earn up to +500 XP</div>
+        </div>
+      </div>
+
+      <!-- Level 4 -->
+      <div class="level-row">
+        <div class="level-node locked">
+          <div class="level-node-icon" style="filter:grayscale(1);">🔒</div>
+          <div class="level-node-num" style="color:var(--outline);">LOCKED</div>
+        </div>
+        <div class="level-content" style="max-width:420px;opacity:.7;">
+          <span class="level-tag tag-locked">🔒 Locked</span>
+          <div class="level-title">💼 Boardroom Boss</div>
+          <div class="level-desc">Emails, meetings, presentations. Dominate the professional English scene and impress colleagues.</div>
+          <div class="level-xp-reward" style="color:var(--outline);">⚡ +700 XP available</div>
+        </div>
+      </div>
+
+      <!-- Level 5 -->
+      <div class="level-row">
+        <div class="level-node locked">
+          <div class="level-node-icon" style="filter:grayscale(1);">🔒</div>
+          <div class="level-node-num" style="color:var(--outline);">LOCKED</div>
+        </div>
+        <div class="level-content" style="max-width:420px;opacity:.5;">
+          <span class="level-tag tag-locked">🔒 Locked</span>
+          <div class="level-title">🏅 IELTS Legend</div>
+          <div class="level-desc">Timed mock tests, AI scoring, examiner feedback. Crush the IELTS speaking band 7+.</div>
+          <div class="level-xp-reward" style="color:var(--outline);">⚡ +1,200 XP available</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- FEATURES -->
+<section class="features-section" id="features">
+  <div class="features-inner">
+    <div class="features-header">
+      <div class="section-tag">⚡ Power-Ups</div>
+      <h2>Your Arsenal for Fluency</h2>
+      <p style="color:var(--on-surface-variant);font-weight:600;margin-top:12px;max-width:500px;margin-left:auto;margin-right:auto;">
+        Every tool is a power-up. The more you use them, the faster you level up.
+      </p>
+    </div>
+
+    <div class="features-grid">
+      <div class="feature-card fc1">
+        <div class="feature-icon-wrap fi1">🧠</div>
+        <div class="feature-title">AI Conversation Engine</div>
+        <div class="feature-desc">Go head-to-head with an AI that adapts to your level. Real-time hints, corrections, and encouragement keep the battle fun.</div>
+        <div class="feature-xp-tag">⚡ +25 XP per session</div>
+      </div>
+      <div class="feature-card fc2">
+        <div class="feature-icon-wrap fi2">💬</div>
+        <div class="feature-title">Chat Companion Mode</div>
+        <div class="feature-desc">Casual, pressure-free dialogue. Talk about anything — your weekend, your dreams, your Netflix watch list.</div>
+        <div class="feature-xp-tag">⚡ +15 XP per chat</div>
+      </div>
+      <div class="feature-card fc3">
+        <div class="feature-icon-wrap fi3">🎚️</div>
+        <div class="feature-title">Pronunciation Forge</div>
+        <div class="feature-desc">Record your voice, see AI-analysed waveforms, and pinpoint exactly where your accent can shine brighter.</div>
+        <div class="feature-xp-tag">⚡ +30 XP per drill</div>
+      </div>
+      <div class="feature-card fc4">
+        <div class="feature-icon-wrap fi4">🎓</div>
+        <div class="feature-title">IELTS Boss Fight</div>
+        <div class="feature-desc">Full mock speaking tests with AI examiner scoring. Defeat the IELTS boss and unlock elite certification.</div>
+        <div class="feature-xp-tag">⚡ +100 XP per test</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- HALL OF FAME / TESTIMONIALS -->
+<section class="testi-section" id="testimonials">
+  <div class="testi-inner">
+    <div class="testi-header">
+      <div class="section-tag">🏆 Hall of Fame</div>
+      <h2>Players Who Levelled Up</h2>
+      <p style="color:var(--on-surface-variant);font-weight:600;margin-top:12px;">Real stories from real learners who unlocked English fluency.</p>
+    </div>
+
+    <div class="testi-grid">
+      <div class="testi-card">
+        <div class="testi-rank">🥇 Top Player</div>
+        <div class="testi-user">
+          <img class="testi-avatar" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDdc9rv0BLUYdDPlb8fwJkW6KrG7a4rCotYJKJ34fyMUi9akXm6v3jAeiTlr0bDDqjZMQGG4kj3m96RP24Vtx2sLB0pPZ3KUeMIH1V9wzekW5LUTEHsg9Bqev4E08wW0sZGw4dW6XB3MTZyqt8jA923OI_C7hJy86OsT_wDgpwuphdNt2BL6Sp_8P37j1z9hRcw_z3-XZ1NHeAeXqRlBteeLeUeFSkwXPd85JKunJMXlcY9AFfYWXdK_CX9j8lYQCotjjfxi9X9184" alt="Arjun K.">
+          <div>
+            <div class="testi-name">Arjun K.</div>
+            <div class="testi-role">Job Seeker</div>
+            <div class="testi-level">
+              <div class="level-pip l1"></div><div class="level-pip l2"></div>
+              <div class="level-pip l3"></div><div class="level-pip l4"></div>
+              <div class="level-pip l5"></div><div class="level-pip l6"></div>
+              <span style="font-size:11px;font-weight:800;color:var(--primary);margin-left:4px;">Level 12</span>
+            </div>
+          </div>
+        </div>
+        <div class="testi-quote">"I was always scared to speak English in interviews, but Vocalyx made it feel natural. Every daily quest pushed me one step further — I actually landed my dream job!"</div>
+        <div class="testi-stars">★★★★★</div>
+        <div class="testi-achievement">
+          <div class="ach-icon">🎖️</div>
+          <div class="ach-text">Unlocked: "Interview Champion" badge · 3,240 XP total</div>
+        </div>
+      </div>
+
+      <div class="testi-card">
+        <div class="testi-rank">🥈 Rising Star</div>
+        <div class="testi-user">
+          <img class="testi-avatar" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBXpzFldXweXY4LiM81M37YKzHRaozV8EiThMfis8t5Rp_Ys18eGBHHURMO72aMwW5JN814L_g_cKe8wgQKUGbPZT-nBQOOlgEWtjVnUxIm0vYaiCPCaKaGpTMFHRIzhoWYLeRiGsfo1E_cWYz0_1WUCvm7ENaEBtrf_kYeMMZrSt3S3GZ3GQKmF4K9dqHRpCQRQeKZjgT16m2UwIU75WfhW0g_8wW0A8OQWMbYQrOtcp5nZJjzfnrh1Yl5Uyyy5oTA-my3azr_mrs" alt="Priya M.">
+          <div>
+            <div class="testi-name">Priya M.</div>
+            <div class="testi-role">College Student</div>
+            <div class="testi-level">
+              <div class="level-pip l1"></div><div class="level-pip l2"></div>
+              <div class="level-pip l3"></div><div class="level-pip l4"></div>
+              <div class="level-pip l6"></div><div class="level-pip l6"></div>
+              <span style="font-size:11px;font-weight:800;color:var(--primary);margin-left:4px;">Level 8</span>
+            </div>
+          </div>
+        </div>
+        <div class="testi-quote">"The streak system is addictive in the best way. I haven't missed a day in 60 days. The real-time feedback feels like having a personal coach who never sleeps!"</div>
+        <div class="testi-stars">★★★★★</div>
+        <div class="testi-achievement">
+          <div class="ach-icon">🔥</div>
+          <div class="ach-text">Unlocked: "60-Day Blaze" streak badge · 1,890 XP total</div>
+        </div>
+      </div>
+
+      <div class="testi-card">
+        <div class="testi-rank">🥉 Comeback King</div>
+        <div class="testi-user">
+          <img class="testi-avatar" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAAEGU7dnKQdX5GDtJtfWdsgSmBLtwE0oPPXvp0uYZQW0RVcoDvS6UEcrICIOBXsQgyuRaLgGN8h6e-2I2ZW_dsAMok2RQvmzjpX2j5-TXdXNDcZaeBakoB84vt-FTw1nTjKsEh1YLY_tBKHs_lRTFwfVk7uLnHQplyn0-njNJdn7Fq1MlRuaOVh85Y4JNRHZ4JSrJym718SIqwFWQ7QDhss9hmyTvI9j16IEFgS1nqS9W5D3zXD3szuiOeWJ-sSUhBHn_-oW2_L7Y" alt="Sanjay V.">
+          <div>
+            <div class="testi-name">Sanjay V.</div>
+            <div class="testi-role">Sales Executive</div>
+            <div class="testi-level">
+              <div class="level-pip l1"></div><div class="level-pip l2"></div>
+              <div class="level-pip l3"></div><div class="level-pip l6"></div>
+              <div class="level-pip l6"></div><div class="level-pip l6"></div>
+              <span style="font-size:11px;font-weight:800;color:var(--primary);margin-left:4px;">Level 6</span>
+            </div>
+          </div>
+        </div>
+        <div class="testi-quote">"The Boardroom Boss level changed everything for me. I went from dreading presentations to actually volunteering to present. The XP rewards kept me going even on tough days."</div>
+        <div class="testi-stars">★★★★★</div>
+        <div class="testi-achievement">
+          <div class="ach-icon">💼</div>
+          <div class="ach-text">Unlocked: "Public Speaker" badge · 1,240 XP total</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PRICING -->
+<section class="pricing-section" id="pricing">
+  <div class="pricing-inner">
+    <div class="pricing-header">
+      <div class="section-tag" style="justify-content:center;">🎟️ Choose Your Plan</div>
+      <h2>Pick Your Adventure Mode</h2>
+      <p style="color:var(--on-surface-variant);font-weight:600;margin-top:12px;">Both paths lead to fluency. Pro just gets you there faster.</p>
+    </div>
+
+    <div class="pricing-grid">
+      <!-- Free -->
+      <div class="pricing-card pc-free">
+        <div class="plan-name">🆓 Free Mode</div>
+        <div class="plan-price-row">
+          <span class="plan-price">$0</span>
+          <span class="plan-per">/month</span>
+        </div>
+        <div class="plan-tagline">Start your quest. No credit card needed.</div>
+        <ul class="plan-features">
+          <li><span class="feat-icon yes">✅</span> 2 Voice quests per day</li>
+          <li><span class="feat-icon yes">✅</span> Basic XP & streak tracking</li>
+          <li><span class="feat-icon yes">✅</span> Limited Pronunciation Forge</li>
+          <li><span class="feat-icon no">✗</span> <span style="opacity:.5;">IELTS Boss Fight</span></li>
+          <li><span class="feat-icon no">✗</span> <span style="opacity:.5;">Leaderboards & leagues</span></li>
+        </ul>
+        <button class="plan-btn plan-btn-free">🎮 Start for Free</button>
+      </div>
+
+      <!-- Pro -->
+      <div class="pricing-card pc-pro">
+        <div class="plan-name">⚡ Pro Mode</div>
+        <div class="plan-price-row">
+          <span class="plan-price">$1.99</span>
+          <span class="plan-per">/month</span>
+        </div>
+        <div class="plan-tagline">Unlock all levels. Max out your skills.</div>
+        <ul class="plan-features">
+          <li><span class="feat-icon" style="color:white;">✅</span> Unlimited voice quests</li>
+          <li><span class="feat-icon" style="color:white;">✅</span> Full XP, badges & achievements</li>
+          <li><span class="feat-icon" style="color:white;">✅</span> Full Pronunciation Forge</li>
+          <li><span class="feat-icon" style="color:white;">✅</span> IELTS Boss Fight unlocked</li>
+          <li><span class="feat-icon" style="color:white;">✅</span> Leaderboards & weekly leagues</li>
+          <li><span class="feat-icon" style="color:white;">✅</span> Weekly AI tutor report card</li>
+        </ul>
+        <button class="plan-btn plan-btn-pro">🚀 Go Pro — $1.99/mo</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CTA -->
+<section class="cta-section">
+  <div class="cta-inner">
+    <div class="cta-box">
+
+      <!-- Confetti -->
+      <div class="cta-confetti" id="confetti"></div>
+
+      <div style="position:relative;z-index:1;">
+        <div style="font-size:56px;margin-bottom:16px;animation:floatShape 3s ease-in-out infinite;">🎮</div>
+        <h2>Your English Quest Begins Today</h2>
+        <p>Join 10,000+ learners who turned fluency from a dream into a daily game — and won.</p>
+
+        <div class="cta-buttons">
+          <button class="btn-white">🎮 Start Free Quest <span>→</span></button>
+          <button class="btn-ghost">⚡ Upgrade to Pro</button>
+        </div>
+
+        <div class="achievement-strip">
+          <div class="ach-badge">🔥 No. 1 Streak Today: 312 Days</div>
+          <div class="ach-badge">🏆 Top League: Diamond</div>
+          <div class="ach-badge">⚡ XP Earned Today: 48,000</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="footer-inner">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <div class="footer-logo">🎮 Vocalyx</div>
+        <div class="footer-tagline">Turn English fluency into your greatest achievement. Level up, every single day.</div>
+      </div>
+      <div>
+        <div class="footer-col-title">Game</div>
+        <ul class="footer-links">
+          <li><a href="#">How It Works</a></li>
+          <li><a href="#">Learning Path</a></li>
+          <li><a href="#">Leaderboard</a></li>
+          <li><a href="#">Daily Quests</a></li>
+        </ul>
+      </div>
+      <div>
+        <div class="footer-col-title">Company</div>
+        <ul class="footer-links">
+          <li><a href="#">About Us</a></li>
+          <li><a href="#">Blog</a></li>
+          <li><a href="#">Careers</a></li>
+          <li><a href="#">Contact</a></li>
+        </ul>
+      </div>
+      <div>
+        <div class="footer-col-title">Legal</div>
+        <ul class="footer-links">
+          <li><a href="#">Privacy Policy</a></li>
+          <li><a href="#">Terms of Service</a></li>
+          <li><a href="#">Cookie Policy</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <div class="footer-copy">© 2024 Vocalyx AI · Master English Fluency Like a Game</div>
+      <div style="display:flex;gap:16px;">
+        <a href="#" style="text-decoration:none;font-size:20px;">🐦</a>
+        <a href="#" style="text-decoration:none;font-size:20px;">📸</a>
+        <a href="#" style="text-decoration:none;font-size:20px;">💼</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // Confetti generation
+  const confettiContainer = document.getElementById('confetti');
+  const colors = ['#9795ff','#fd8bca','#f5a623','#22c55e','#ffffff','#a78bfa'];
+  for (let i = 0; i < 30; i++) {
+    const piece = document.createElement('div');
+    piece.classList.add('confetti-piece');
+    piece.style.cssText = `
+      left: ${Math.random()*100}%;
+      background: ${colors[Math.floor(Math.random()*colors.length)]};
+      animation-delay: ${Math.random()*6}s;
+      animation-duration: ${4+Math.random()*4}s;
+      border-radius: ${Math.random()>0.5?'50%':'2px'};
+      width: ${6+Math.random()*8}px;
+      height: ${6+Math.random()*8}px;
+      opacity: ${0.4+Math.random()*0.6};
+    `;
+    confettiContainer.appendChild(piece);
+  }
+
+  // Button press effects
+  document.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', function(e) {
+      const ripple = document.createElement('span');
+      const rect = this.getBoundingClientRect();
+      ripple.style.cssText = `
+        position:absolute;border-radius:50%;
+        width:60px;height:60px;
+        background:rgba(255,255,255,0.3);
+        top:${e.clientY-rect.top-30}px;
+        left:${e.clientX-rect.left-30}px;
+        animation:rippleAnim .6s ease-out forwards;
+        pointer-events:none;
+      `;
+      this.style.position = 'relative';
+      this.style.overflow = 'hidden';
+      this.appendChild(ripple);
+      setTimeout(()=>ripple.remove(), 600);
+    });
+  });
+
+  const style = document.createElement('style');
+  style.textContent = `@keyframes rippleAnim{0%{transform:scale(0);opacity:1}100%{transform:scale(4);opacity:0}}`;
+  document.head.appendChild(style);
+</script>
+</body>
+</html>

@@ -4,6 +4,8 @@ const testimonials = [
   {
     name: 'Arjun K.',
     role: 'Job Seeker',
+    rank: 'Top Player',
+    achievement: 'Unlocked Interview Champion badge',
     quote:
       '"I was always scared to speak English in interviews, but Vocalyx made it feel natural and stress-free. My confidence has skyrocketed."',
     avatar:
@@ -12,6 +14,8 @@ const testimonials = [
   {
     name: 'Priya M.',
     role: 'College Student',
+    rank: 'Rising Star',
+    achievement: 'Unlocked Daily Speaker streak',
     quote:
       '"The real-time feedback is a game changer. It feels like having a friendly tutor in my pocket 24/7."',
     avatar:
@@ -20,6 +24,8 @@ const testimonials = [
   {
     name: 'Sanjay V.',
     role: 'Sales Executive',
+    rank: 'Comeback King',
+    achievement: 'Unlocked Presentation Pro badge',
     quote:
       '"Vocalyx helped me lose my stutter and hesitation. Now I lead presentations in English without any anxiety."',
     avatar:
@@ -32,8 +38,9 @@ export default function TestimonialsSection() {
     <section id="testimonials" className="landing-soft-section py-24 md:px-6 md:py-28">
       <div className="landing-shell">
         <div className="mb-14 text-center">
-          <h2 className="font-display text-[44px] font-extrabold tracking-[-0.03em] text-[#1f2a44] md:text-[52px]">
-            What Our Users Say
+          <div className="landing-section-tag mx-auto w-fit">Hall of Fame</div>
+          <h2 className="landing-display mt-4 text-[44px] font-extrabold tracking-[-0.03em] text-[#1f2a44] md:text-[52px]">
+            Players Who Leveled Up
           </h2>
           <div className="landing-kicker-line mt-4" />
         </div>
@@ -42,8 +49,12 @@ export default function TestimonialsSection() {
           {testimonials.map((t) => (
             <div
               key={t.name}
-              className="landing-card flex min-h-[410px] flex-col gap-7 p-9"
+              className="landing-card relative flex min-h-[410px] flex-col gap-6 p-9 transition-transform duration-200 hover:-translate-y-1.5"
             >
+              <div className="absolute right-5 top-5 rounded-full bg-[linear-gradient(90deg,#f4a43d_0%,#ffd37a_100%)] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[#714300]">
+                {t.rank}
+              </div>
+
               <div className="flex items-center gap-4">
                 <img
                   src={t.avatar}
@@ -51,12 +62,21 @@ export default function TestimonialsSection() {
                   className="h-16 w-16 rounded-full border-2 border-[#d6def8] object-cover"
                 />
                 <div>
-                  <p className="font-display text-[28px] font-semibold leading-tight text-[#1f2a44]">{t.name}</p>
+                  <p className="landing-display text-[28px] font-semibold leading-tight text-[#1f2a44]">{t.name}</p>
                   <p className="text-[15px] text-[#4b5877]">{t.role}</p>
+                  <div className="mt-2 flex gap-1">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <span key={i} className={`h-2 w-2 rounded-[3px] ${i < 4 ? 'bg-[#22c55e]' : i === 4 ? 'bg-[#4d44e8]' : 'bg-[#d2daef]'}`} />
+                    ))}
+                  </div>
                 </div>
               </div>
 
               <p className="text-[17px] leading-[1.6] text-[#1f2a44] italic">{t.quote}</p>
+
+              <div className="rounded-2xl border border-[#d8dff4] bg-[#edf2ff] px-4 py-3 text-[12px] font-semibold text-[#4d5d86]">
+                {t.achievement}
+              </div>
 
               <div className="mt-auto flex gap-1">
                 {Array.from({ length: 5 }).map((_, i) => (

@@ -11,6 +11,7 @@ export default function LandingPage() {
     <main className="min-h-screen bg-surface overflow-x-hidden">
       <Navbar />
       <HeroSection />
+      <div id="learning-path" className="relative -top-24" aria-hidden="true" />
       <TestimonialsSection />
       <FeaturesSection />
       <PricingSection />

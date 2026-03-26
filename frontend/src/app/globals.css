@@ -75,6 +75,10 @@
   --success:                    oklch(0.50 0.14 162);
   --success-container:          oklch(0.92 0.06 162);
   --error-container:            oklch(0.94 0.04 25);
+  --xp-green:                   oklch(0.50 0.14 162);
+  --gold:                       oklch(0.78 0.15 79);
+  --gold-light:                 oklch(0.88 0.10 88);
+  --coin:                       oklch(0.71 0.17 62);
 
   /* ── Shadows (tinted, never pure black) ── */
   --shadow-ambient: 0 8px 40px 0 oklch(0.22 0.03 258 / 6%);
@@ -135,6 +139,10 @@
   --color-success:                   var(--success);
   --color-success-container:         var(--success-container);
   --color-error-container:           var(--error-container);
+  --color-xp-green:                  var(--xp-green);
+  --color-gold:                      var(--gold);
+  --color-gold-light:                var(--gold-light);
+  --color-coin:                      var(--coin);
 
   /* Radius */
   --radius-sm:   calc(var(--radius) - 2px);
@@ -146,6 +154,7 @@
   /* Typography */
   --font-display: var(--font-manrope), 'Manrope', sans-serif;
   --font-body:    var(--font-inter), 'Inter', sans-serif;
+  --font-landing-display: var(--font-baloo), var(--font-manrope), 'Manrope', sans-serif;
 }
 
 /*
@@ -251,5 +260,336 @@
     border-radius: 9999px;
     background: #4d44e8;
     margin-inline: auto;
+  }
+
+  .landing-display {
+    font-family: var(--font-landing-display);
+    letter-spacing: -0.02em;
+  }
+
+  .landing-game-bg {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .landing-grid-overlay {
+    position: absolute;
+    inset: 0;
+    opacity: 1;
+    background-image:
+      linear-gradient(to right, rgba(74, 64, 224, 0.04) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(74, 64, 224, 0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  .landing-hero-separator {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #5f53e9 0%, #7048bc 45%, #4d44e8 100%);
+    box-shadow: 0 -1px 0 rgba(76, 72, 198, 0.2);
+    pointer-events: none;
+  }
+
+  .landing-hover-float {
+    transition: transform 0.22s ease, box-shadow 0.22s ease;
+  }
+
+  .landing-hover-float:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 24px 52px rgba(74, 64, 224, 0.18);
+  }
+
+  .landing-hover-chip {
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  .landing-hover-chip:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 14px 28px rgba(59, 72, 112, 0.14);
+  }
+
+  .landing-hover-button {
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .landing-hover-button:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 28px rgba(74, 64, 224, 0.22);
+  }
+
+  .landing-btn-primary-ref {
+    box-shadow: 0 6px 24px rgba(74, 64, 224, 0.4), inset 0 -4px 0 rgba(0, 0, 0, 0.18);
+  }
+
+  .landing-btn-primary-ref:hover {
+    box-shadow: 0 10px 30px rgba(74, 64, 224, 0.5), inset 0 -4px 0 rgba(0, 0, 0, 0.18);
+  }
+
+  .landing-btn-primary-ref:active {
+    transform: translateY(2px);
+    box-shadow: 0 2px 10px rgba(74, 64, 224, 0.3), inset 0 -1px 0 rgba(0, 0, 0, 0.1);
+  }
+
+  .landing-btn-secondary-ref {
+    border: 3px solid rgba(74, 64, 224, 0.25);
+    box-shadow: 0 3px 12px rgba(74, 64, 224, 0.1);
+  }
+
+  .landing-btn-secondary-ref:hover {
+    background: #edf0ff;
+  }
+
+  .landing-btn-secondary-ref:active {
+    transform: translateY(1px);
+  }
+
+  .landing-floating-shape {
+    position: absolute;
+    border-radius: 9999px;
+    opacity: 0.12;
+    animation: landing-float 8s ease-in-out infinite;
+  }
+
+  .landing-floating-shape:nth-child(2) {
+    width: 180px;
+    height: 180px;
+    top: 10%;
+    left: 5%;
+    background: var(--primary);
+    animation-delay: 0s;
+  }
+
+  .landing-floating-shape:nth-child(3) {
+    width: 100px;
+    height: 100px;
+    top: 60%;
+    right: 8%;
+    background: var(--tertiary-container);
+    animation-delay: 2s;
+  }
+
+  .landing-floating-shape:nth-child(4) {
+    width: 140px;
+    height: 140px;
+    bottom: 15%;
+    left: 15%;
+    background: var(--secondary);
+    animation-delay: 4s;
+  }
+
+  .landing-floating-shape:nth-child(5) {
+    width: 80px;
+    height: 80px;
+    top: 35%;
+    right: 20%;
+    background: var(--gold);
+    animation-delay: 1s;
+  }
+
+  .landing-parallax-layer {
+    animation: landing-parallax 14s ease-in-out infinite;
+  }
+
+  .landing-game-card {
+    background: #ffffff;
+    border: 1px solid rgba(74, 64, 224, 0.12);
+    border-radius: 32px;
+    box-shadow: 0 20px 60px rgba(74, 64, 224, 0.16);
+    animation: landing-card-float 4.2s ease-in-out infinite;
+  }
+
+  .landing-float-badge {
+    border-radius: 20px;
+    border: 2px solid rgba(74, 64, 224, 0.1);
+    background: #fff;
+    box-shadow: 0 8px 30px rgba(74, 64, 224, 0.15);
+    animation: landing-badge-float 3s ease-in-out infinite;
+  }
+
+  .landing-card-motion {
+    animation: landing-card-float 4s ease-in-out infinite;
+    will-change: transform;
+  }
+
+  .landing-stat-chip {
+    background: #fff;
+    border: 1px solid rgba(153, 165, 208, 0.35);
+    box-shadow: 0 10px 18px rgba(34, 44, 78, 0.08);
+  }
+
+  .landing-progress-track {
+    height: 12px;
+    width: 100%;
+    border-radius: 9999px;
+    background: #d6ddf8;
+    overflow: hidden;
+  }
+
+  .landing-progress-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, #7c7af4 0%, #4a40e0 100%);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .landing-progress-fill::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -40%;
+    width: 40%;
+    height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    animation: landing-shimmer 2.2s linear infinite;
+  }
+
+  .landing-feature-card {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid rgba(146, 157, 194, 0.24);
+    transition: transform 0.24s ease, box-shadow 0.24s ease, border-color 0.24s ease;
+  }
+
+  .landing-feature-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 5px;
+    opacity: 0;
+    transition: opacity 0.24s ease;
+  }
+
+  .landing-feature-card:hover {
+    transform: translateY(-6px);
+    border-color: rgba(74, 64, 224, 0.24);
+    box-shadow: 0 20px 44px rgba(62, 76, 116, 0.14);
+  }
+
+  .landing-feature-card:hover::before {
+    opacity: 1;
+  }
+
+  .landing-feature-card.fc-primary::before {
+    background: linear-gradient(90deg, #4d44e8 0%, #726bf4 100%);
+  }
+
+  .landing-feature-card.fc-secondary::before {
+    background: linear-gradient(90deg, #5a47be 0%, #a35dda 100%);
+  }
+
+  .landing-feature-card.fc-tertiary::before {
+    background: linear-gradient(90deg, #983772 0%, #ee7ebc 100%);
+  }
+
+  .landing-feature-card.fc-gold::before {
+    background: linear-gradient(90deg, #f4a43d 0%, #ffd37a 100%);
+  }
+
+  .landing-section-tag {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 9999px;
+    border: 1px solid rgba(156, 167, 206, 0.35);
+    background: rgba(255, 255, 255, 0.9);
+    padding: 0.4rem 0.8rem;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #536180;
+  }
+
+  .landing-divider-gradient {
+    height: 1px;
+    width: 100%;
+    background: linear-gradient(90deg, transparent 0%, rgba(101, 118, 163, 0.42) 50%, transparent 100%);
+  }
+
+  @keyframes landing-float {
+    0%,
+    100% {
+      transform: translateY(0) rotate(0deg);
+    }
+    50% {
+      transform: translateY(-25px) rotate(8deg);
+    }
+  }
+
+  @keyframes landing-parallax {
+    0%,
+    100% {
+      transform: translate3d(0, 0, 0);
+    }
+    50% {
+      transform: translate3d(0, -18px, 0);
+    }
+  }
+
+  @keyframes landing-card-float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-12px);
+    }
+  }
+
+  @keyframes landing-badge-float {
+    0%,
+    100% {
+      transform: translateY(0) rotate(-2deg);
+    }
+    50% {
+      transform: translateY(-8px) rotate(2deg);
+    }
+  }
+
+  @keyframes landing-shimmer {
+    0% {
+      transform: translateX(0%);
+    }
+    100% {
+      transform: translateX(360%);
+    }
+  }
+
+  @media (max-width: 768px) {
+    .landing-shell {
+      width: min(1240px, calc(100% - 32px));
+    }
+
+    .landing-floating-shape:nth-child(2) {
+      width: 130px;
+      height: 130px;
+    }
+
+    .landing-floating-shape:nth-child(3) {
+      width: 84px;
+      height: 84px;
+    }
+
+    .landing-floating-shape:nth-child(4) {
+      width: 98px;
+      height: 98px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .landing-floating-shape,
+    .landing-parallax-layer,
+    .landing-game-card,
+    .landing-float-badge,
+    .landing-progress-fill::after {
+      animation: none !important;
+    }
   }
 }

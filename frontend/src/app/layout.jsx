@@ -1,4 +1,4 @@
-import { Manrope, Inter } from 'next/font/google'
+import { Manrope, Inter, Baloo_2 } from 'next/font/google'
 import Providers from '@/components/shared/Providers'
 import './globals.css'
 
@@ -16,6 +16,13 @@ const inter = Inter({
   weight: ['300', '400', '500', '600'],
 })
 
+const baloo = Baloo_2({
+  subsets: ['latin'],
+  variable: '--font-baloo',
+  display: 'swap',
+  weight: ['600', '700', '800'],
+})
+
 export const metadata = {
   title: 'Vocalyx — Speak English Confidently',
   description:
@@ -25,7 +32,7 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${manrope.variable} ${inter.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${manrope.variable} ${inter.variable} ${baloo.variable}`} suppressHydrationWarning>
       <body className="min-h-screen bg-surface antialiased">
         <Providers>
           {children}

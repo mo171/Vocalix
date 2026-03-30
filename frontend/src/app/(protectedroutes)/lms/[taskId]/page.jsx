@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import Link from 'next/link'
 import { beginner_plan } from '../(data)/Beginner'
@@ -69,6 +69,7 @@ const MOCK_QUIZZES = {
     questions: [
       { id: 1, type: "speaking", prompt: "Pronounce clearly: 'The quick brown fox jumps over the lazy dog.'", target: "The quick brown fox jumps over the lazy dog." },
       { id: 2, type: "speaking", prompt: "Repeat correctly: 'Excellent English speakers practice every day.'", target: "Excellent English speakers practice every day." },
+      { id: 3, type: "speaking", prompt: "Speak fluently: 'She sells seashells by the seashore.'", target: "She sells seashells by the seashore." },
     ]
   },
   listening: {
@@ -76,6 +77,7 @@ const MOCK_QUIZZES = {
     questions: [
       { id: 1, type: "choice", prompt: "Which word has the same vowel sound as 'Play'?", options: ["Stay", "Flat", "Star", "Back"], correct: 0 },
       { id: 2, type: "choice", prompt: "Identify the stressed syllable in 'Computer':", options: ["COM-puter", "com-PU-ter", "compu-TER"], correct: 1 },
+      { id: 3, type: "choice", prompt: "What is the implied meaning of 'It's raining cats and dogs'?", options: ["Animals are falling", "It's raining heavily", "It's a sunny day", "There are many pets"], correct: 1 },
     ]
   },
   reading: {
@@ -83,6 +85,7 @@ const MOCK_QUIZZES = {
     questions: [
       { id: 1, type: "choice", prompt: "What is a synonym for 'Vibrant'?", options: ["Dull", "Energetic", "Quiet", "Sad"], correct: 1 },
       { id: 2, type: "choice", prompt: "Complete the sentence: 'She ___ to the store yesterday.'", options: ["go", "goes", "went", "going"], correct: 2 },
+      { id: 3, type: "choice", prompt: "Which word represents a positive emotion?", options: ["Anxious", "Frustrated", "Joyful", "Tired"], correct: 2 },
     ]
   },
   writing: {
@@ -90,6 +93,7 @@ const MOCK_QUIZZES = {
     questions: [
       { id: 1, type: "text", prompt: "Type a sentence about your day using the word 'productive'.", placeholder: "e.g. I had a very productive afternoon studying English..." },
       { id: 2, type: "choice", prompt: "Which word is an adjective?", options: ["Quickly", "Quick", "Run", "Happiness"], correct: 1 },
+      { id: 3, type: "text", prompt: "Write a short sentence using the past tense of 'see'.", placeholder: "e.g. I saw a beautiful bird today." },
     ]
   }
 }
@@ -125,6 +129,11 @@ export default function LmsTaskPage() {
   const [complete, setComplete] = useState(false)
   const [selectedAnswer, setSelectedAnswer] = useState(null)
   const [isEvaluated, setIsEvaluated] = useState(false)
+  
+  // Audio state
+  const [isRecording, setIsRecording] = useState(false)
+  const [transcript, setTranscript] = useState("")
+  const recognitionRef = useRef(null)
 
   if (!lesson) {
     return (
@@ -154,11 +163,58 @@ export default function LmsTaskPage() {
   const handleNext = () => {
     if (isLast) {
       setComplete(true)
+      if (lesson) lesson.completed = true; // Fix unlocking logic
     } else {
       setStep(s => s + 1)
       setSelectedAnswer(null)
       setIsEvaluated(false)
+      setTranscript("")
+      setIsRecording(false)
+      if (recognitionRef.current) recognitionRef.current.stop()
     }
+  }
+
+  const handleMicClick = () => {
+    if (isRecording) {
+      if (recognitionRef.current) recognitionRef.current.stop()
+      return
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!SpeechRecognition) {
+      alert("Speech recognition is not supported in this browser. Please use Chrome.")
+      return
+    }
+
+    const recognition = new SpeechRecognition()
+    recognitionRef.current = recognition
+    recognition.continuous = false
+    recognition.interimResults = true
+
+    recognition.onstart = () => {
+      setIsRecording(true)
+      setTranscript("")
+    }
+
+    recognition.onresult = (event) => {
+      let currentTranscript = ''
+      for (let i = event.resultIndex; i < event.results.length; ++i) {
+        currentTranscript += event.results[i][0].transcript
+      }
+      setTranscript(currentTranscript)
+      setSelectedAnswer(currentTranscript) // Ensures they gave an answer
+    }
+
+    recognition.onerror = (event) => {
+      console.error(event.error)
+      setIsRecording(false)
+    }
+
+    recognition.onend = () => {
+      setIsRecording(false)
+    }
+
+    recognition.start()
   }
 
   const handleConfirm = () => {
@@ -207,7 +263,7 @@ export default function LmsTaskPage() {
 
               <div className="relative z-10 max-w-2xl mx-auto flex flex-col items-center">
                 {/* Interactive Icon Orb */}
-                <div className="inline-flex items-center justify-center h-20 w-20 rounded-[28px] bg-white/15 backdrop-blur-xl shadow-2xl border border-white/20 mb-6 transform -rotate-3 hover:rotate-6 transition-transform duration-500">
+                <div className="inline-flex items-center justify-center h-20 w-20 rounded-full bg-white/15 backdrop-blur-xl shadow-2xl border border-white/20 mb-6 transform -rotate-3 hover:rotate-6 transition-transform duration-500">
                   <Config.Icon className="h-10 w-10 text-white" />
                 </div>
 
@@ -265,11 +321,11 @@ export default function LmsTaskPage() {
                             if (!isEvaluated) setSelectedAnswer(i)
                           }}
                           disabled={isEvaluated}
-                          className={`flex items-center w-full p-4 md:p-5 rounded-[24px] border-[2px] transition-all duration-300 text-left group ${stateStyles}`}
+                          className={`flex items-center w-full p-4 md:p-5 rounded-full border-[2px] transition-all duration-300 text-left group ${stateStyles}`}
                           style={!isEvaluated && isSelected ? { borderColor: accentColor } : {}}
                         >
                           <div
-                            className={`flex items-center justify-center h-10 w-10 shrink-0 rounded-[18px] mr-5 font-black text-sm transition-colors duration-300 ${!isEvaluated && isSelected ? 'text-white' : 'bg-surface-lowest border border-border text-on-surface-variant group-hover:bg-indigo-50 group-hover:border-transparent group-hover:text-indigo-600'
+                            className={`flex items-center justify-center h-10 w-10 shrink-0 rounded-full mr-5 font-black text-sm transition-colors duration-300 ${!isEvaluated && isSelected ? 'text-white' : 'bg-surface-lowest border border-border text-on-surface-variant group-hover:bg-indigo-50 group-hover:border-transparent group-hover:text-indigo-600'
                               }`}
                             style={
                               !isEvaluated && isSelected ? { background: accentColor, boxShadow: `0 8px 20px -5px ${accentColor}60`, border: 'none' }
@@ -309,18 +365,35 @@ export default function LmsTaskPage() {
                   <div className="flex flex-col items-center justify-center py-6 w-full animate-in zoom-in-95 duration-500">
                     <div className="relative flex items-center justify-center mb-6 mt-4">
                       {/* Pulse Rings */}
-                      <div className="absolute inset-0 rounded-full animate-ping opacity-20" style={{ background: accentColor, animationDuration: '2s' }} />
-                      <div className="absolute inset-[-30px] rounded-full animate-ping opacity-10" style={{ background: accentColor, animationDuration: '3s', animationDelay: '0.5s' }} />
+                      {isRecording && (
+                        <>
+                          <div className="absolute inset-0 rounded-full animate-ping opacity-20" style={{ background: accentColor, animationDuration: '1s' }} />
+                          <div className="absolute inset-[-30px] rounded-full animate-ping opacity-10" style={{ background: accentColor, animationDuration: '1.5s', animationDelay: '0.2s' }} />
+                        </>
+                      )}
 
                       {/* Core Mic Button */}
-                      <button className="relative z-10 h-32 w-32 rounded-full flex items-center justify-center shadow-2xl hover:scale-105 active:scale-95 transition-transform duration-300 outline-none"
-                        style={{ background: 'white', color: accentColor, boxShadow: `0 20px 50px -10px ${accentColor}50` }}>
+                      <button 
+                        onClick={handleMicClick}
+                        className={`relative z-10 h-32 w-32 rounded-full flex items-center justify-center shadow-2xl hover:scale-105 active:scale-95 transition-all duration-300 outline-none ${isRecording ? 'opacity-90' : ''}`}
+                        style={{ 
+                          background: isRecording ? '#ef4444' : 'white', 
+                          color: isRecording ? 'white' : accentColor, 
+                          boxShadow: `0 20px 50px -10px ${isRecording ? '#ef4444' : accentColor}50` 
+                        }}>
                         <MicIcon className="h-12 w-12" />
                       </button>
                     </div>
-                    <p className="text-sm font-black uppercase tracking-[0.25em] animate-pulse drop-shadow-sm" style={{ color: accentColor }}>
-                      Tap to start speaking
+                    <p className={`text-sm font-black uppercase tracking-[0.25em] drop-shadow-sm transition-colors ${isRecording ? 'animate-pulse text-red-500' : ''}`} style={{ color: isRecording ? '#ef4444' : accentColor }}>
+                      {isRecording ? 'Listening...' : 'Tap to start speaking'}
                     </p>
+                    
+                    {/* Transcript display */}
+                    <div className="mt-6 min-h-[60px] w-full max-w-md bg-surface-lowest rounded-[24px] p-5 border border-border/60 shadow-inner text-center">
+                        <p className={`text-[17px] font-bold ${transcript ? 'text-on-surface' : 'text-on-surface-variant/50 italic opacity-70'}`}>
+                            {transcript || 'Your real-time speech will appear here...'}
+                        </p>
+                    </div>
                   </div>
                 )}
 
@@ -345,7 +418,7 @@ export default function LmsTaskPage() {
                   {isEvaluated && selectedAnswer !== currentQuestion.correct ? (
                     <button
                       onClick={handleNext}
-                      className="group flex w-full items-center justify-center gap-2 rounded-[28px] px-10 py-4 font-black text-white text-[17px] shadow-xl hover:-translate-y-1 active:translate-y-0.5 focus:outline-none transition-all duration-300"
+                      className="group flex w-full items-center justify-center gap-2 rounded-full px-10 py-4 font-black text-white text-[17px] shadow-xl hover:-translate-y-1 active:translate-y-0.5 focus:outline-none transition-all duration-300"
                       style={{
                         background: gradient,
                         boxShadow: `0 20px 40px -10px ${accentColor}70`,
@@ -356,8 +429,13 @@ export default function LmsTaskPage() {
                   ) : (
                     <button
                       onClick={handleConfirm}
-                      disabled={(currentQuestion.type === 'choice' && selectedAnswer === null) || (isEvaluated && selectedAnswer === currentQuestion.correct)}
-                      className="group flex w-full items-center justify-center gap-2 rounded-[28px] px-10 py-4 font-black text-white text-[17px] shadow-xl hover:-translate-y-1 active:translate-y-0.5 focus:outline-none transition-all duration-300 disabled:opacity-50 disabled:hover:translate-y-0 disabled:cursor-not-allowed"
+                      disabled={
+                        (currentQuestion.type === 'choice' && selectedAnswer === null) || 
+                        (currentQuestion.type === 'speaking' && !transcript) || 
+                        (currentQuestion.type === 'text' && !selectedAnswer) || 
+                        (isEvaluated && selectedAnswer === currentQuestion.correct)
+                      }
+                      className="group flex w-full items-center justify-center gap-2 rounded-full px-10 py-4 font-black text-white text-[17px] shadow-xl hover:-translate-y-1 active:translate-y-0.5 focus:outline-none transition-all duration-300 disabled:opacity-50 disabled:hover:translate-y-0 disabled:cursor-not-allowed"
                       style={{
                         background: isEvaluated && selectedAnswer === currentQuestion.correct ? '#10b981' : gradient,
                         boxShadow: isEvaluated && selectedAnswer === currentQuestion.correct ? `0 20px 40px -10px rgba(16,185,129,0.5)` : `0 20px 40px -10px ${accentColor}70`,
@@ -400,7 +478,7 @@ export default function LmsTaskPage() {
 
               <Link
                 href="/lms"
-                className="w-full md:min-w-[280px] py-5 rounded-[32px] text-white font-black text-lg shadow-xl hover:-translate-y-1 active:translate-y-0.5 transition-all text-center flex items-center justify-center gap-3"
+                className="w-full md:min-w-[280px] py-5 rounded-full text-white font-black text-lg shadow-xl hover:-translate-y-1 active:translate-y-0.5 transition-all text-center flex items-center justify-center gap-3"
                 style={{
                   background: gradient,
                   boxShadow: `0 20px 40px -10px ${accentColor}60`,

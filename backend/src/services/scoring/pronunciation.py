@@ -72,7 +72,6 @@ async def _score_pronunciation_legacy(
     transcript: str | None = None,
 ) -> float:
     import torch
-    import torchaudio
 
     tmp_dir = None
 
@@ -81,8 +80,7 @@ async def _score_pronunciation_legacy(
 
         waveform, sample_rate, tmp_dir = await download_audio_to_wav(audio_url)
         if sample_rate != 16000:
-            resampler = torchaudio.transforms.Resample(sample_rate, 16000)
-            waveform = resampler(waveform)
+            raise RuntimeError(f"Expected 16kHz waveform, got {sample_rate}Hz")
 
         if waveform.shape[0] > 1:
             waveform = waveform.mean(dim=0, keepdim=True)

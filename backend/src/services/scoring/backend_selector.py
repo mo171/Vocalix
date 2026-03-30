@@ -30,3 +30,13 @@ def is_workbench_strict_acoustic() -> bool:
     raw = (os.environ.get("WORKBENCH_STRICT_ACOUSTIC") or "true").strip().lower()
     return raw in {"1", "true", "yes", "on"}
 
+
+def is_workbench_acoustic_fallback_enabled() -> bool:
+    raw = (os.environ.get("WORKBENCH_ACOUSTIC_ALLOW_HEURISTIC_FALLBACK") or "false").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
+def should_preload_workbench_acoustic_model() -> bool:
+    raw = (os.environ.get("WORKBENCH_PRELOAD_ACOUSTIC_MODEL") or "true").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+

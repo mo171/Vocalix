@@ -1,4 +1,3 @@
-import os
 import uuid
 from src.lib.supabase import get_service_client
 from src.lib.logger import get_logger
@@ -6,6 +5,7 @@ from src.lib.logger import get_logger
 logger = get_logger(__name__)
 
 AUDIO_BUCKET = "audio-recordings"
+IELTS_AUDIO_BUCKET = AUDIO_BUCKET
 
 
 async def upload_audio(
@@ -55,3 +55,47 @@ async def delete_audio(path: str) -> None:
 def get_audio_path(user_id: str, session_id: str, turn_id: str) -> str:
     """Reconstruct storage path from identifiers."""
     return f"{user_id}/{session_id}/{turn_id}.webm"
+
+
+def _ielts_audio_path(user_id: str, exercise_id: str, extension: str = "mp3") -> str:
+    return f"{user_id}/ielts/{exercise_id}.{extension}"
+
+
+def upload_ielts_audio(
+    file_bytes: bytes,
+    user_id: str,
+    exercise_id: str,
+    content_type: str = "audio/mpeg",
+) -> str:
+    """
+    Upload generated IELTS conversation audio and return its storage path.
+    """
+    client = get_service_client()
+    path = _ielts_audio_path(user_id, exercise_id)
+
+    try:
+        client.storage.from_(IELTS_AUDIO_BUCKET).upload(
+            path=path,
+            file=file_bytes,
+            file_options={"content-type": content_type},
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"Failed to upload IELTS audio to bucket '{IELTS_AUDIO_BUCKET}'. "
+            "Create this bucket in Supabase Storage."
+        ) from exc
+
+    logger.info(
+        "IELTS listening audio uploaded",
+        extra={"path": path, "user_id": user_id, "exercise_id": exercise_id},
+    )
+    return path
+
+
+def get_ielts_audio_url(path: str, expires_in: int = 300) -> str:
+    client = get_service_client()
+    signed = client.storage.from_(IELTS_AUDIO_BUCKET).create_signed_url(
+        path=path,
+        expires_in=expires_in,
+    )
+    return signed["signedURL"]

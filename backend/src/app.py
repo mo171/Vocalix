@@ -15,6 +15,10 @@ from src.lib.inngest import inngest_client
 from src.inngest_funtion import post_session_pipeline, xp_award_pipeline
 from src.lib.logger import get_logger
 from src.routes import vapi_llm
+from src.services.scoring.backend_selector import (
+    get_pronunciation_backend,
+    is_legacy_acoustic_enabled,
+)
 
 logger = get_logger(__name__)
 
@@ -69,4 +73,9 @@ app.include_router(vapi_llm.router, prefix="/vapi", tags=["VAPI"])
 
 @app.get("/ping", tags=["Health"])
 async def ping():
-    return {"status": "ok", "service": "vocalyx-api"}
+    return {
+        "status": "ok",
+        "service": "vocalyx-api",
+        "pronunciation_backend": get_pronunciation_backend(),
+        "legacy_acoustic_enabled": is_legacy_acoustic_enabled(),
+    }

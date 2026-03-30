@@ -1,6 +1,6 @@
 from typing import TypedDict, Any
 from langgraph.graph import StateGraph, END
-from src.services.asr.whisper import transcribe_audio
+from src.services.asr.deepgram import transcribe_audio
 from src.services.scoring.pronunciation import score_pronunciation
 from src.services.scoring.fluency import score_fluency
 from src.lib.logger import get_logger

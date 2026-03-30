@@ -7,10 +7,52 @@ from src.models.workbench import (
 )
 from src.agents.workbench_agent import run_workbench_pipeline
 from src.lib.supabase import get_service_client
+from src.lib.storage import create_audio_signed_url
 from src.lib.logger import get_logger
 
 logger = get_logger(__name__)
 router = APIRouter()
+
+
+def _build_response_payload(data: dict) -> WorkbenchResultResponse:
+    word_scores = [
+        WordScore(
+            word=w["word"],
+            score=w["score"],
+            status=WordStatus(w["status"]),
+            phonemes=w.get("phonemes"),
+            tip=w.get("tip"),
+            start_ms=w.get("start_ms"),
+            end_ms=w.get("end_ms"),
+        )
+        for w in (data.get("word_scores") or [])
+    ]
+
+    audio_path = data.get("audio_path")
+    playback_url = (
+        create_audio_signed_url(audio_path) if audio_path else None
+    ) or (data.get("audio_url") or None)
+
+    return WorkbenchResultResponse(
+        recording_id=data["id"],
+        user_id=data["user_id"],
+        target_sentence=data["target_sentence"],
+        transcript=data.get("transcript") or "",
+        word_scores=word_scores,
+        time_alignments=data.get("time_alignments") or [],
+        overall_score=data.get("overall_score") or 0.0,
+        word_accuracy_score=data.get("word_accuracy_score") or 0.0,
+        pronunciation_score=data.get("pronunciation_score"),
+        fluency_score=data.get("fluency_score"),
+        grammar_score=data.get("grammar_score"),
+        vocabulary_score=data.get("vocabulary_score"),
+        weak_phonemes_detected=data.get("weak_phonemes_detected") or [],
+        mti_flags=data.get("mti_flags") or [],
+        status=data.get("status") or "processed",
+        audio_path=audio_path,
+        playback_url=playback_url,
+        created_at=data["created_at"],
+    )
 
 
 @router.post("/analyze", response_model=WorkbenchResultResponse)
@@ -38,6 +80,7 @@ async def analyze_recording(payload: WorkbenchSubmitRequest):
                 "user_id":         payload.user_id,
                 "target_sentence": payload.target_sentence,
                 "audio_url":       payload.audio_url,
+                "audio_path":      payload.audio_path,
                 "duration_ms":     payload.duration_ms,
                 "status":          "pending",
             })
@@ -62,7 +105,7 @@ async def analyze_recording(payload: WorkbenchSubmitRequest):
             duration_ms=payload.duration_ms,
         )
 
-        if result.get("error") and not result.get("word_scores"):
+        if result.get("error"):
             raise HTTPException(
                 status_code=500,
                 detail=f"Pipeline failed: {result['error']}",
@@ -77,32 +120,7 @@ async def analyze_recording(payload: WorkbenchSubmitRequest):
             .execute()
         )
         data = recording.data
-
-        # Build WordScore objects
-        word_scores = [
-            WordScore(
-                word=w["word"],
-                score=w["score"],
-                status=WordStatus(w["status"]),
-                phonemes=w.get("phonemes"),
-                tip=w.get("tip"),
-                start_ms=w.get("start_ms"),
-                end_ms=w.get("end_ms"),
-            )
-            for w in (data.get("word_scores") or [])
-        ]
-
-        return WorkbenchResultResponse(
-            recording_id=recording_id,
-            user_id=payload.user_id,
-            target_sentence=payload.target_sentence,
-            transcript=data.get("transcript") or "",
-            word_scores=word_scores,
-            time_alignments=data.get("time_alignments") or [],
-            overall_score=data.get("overall_score") or 0.0,
-            status=data.get("status") or "processed",
-            created_at=data["created_at"],
-        )
+        return _build_response_payload(data)
 
     except HTTPException:
         raise
@@ -130,31 +148,7 @@ async def get_recording(recording_id: str):
             .execute()
         )
         data = result.data
-
-        word_scores = [
-            WordScore(
-                word=w["word"],
-                score=w["score"],
-                status=WordStatus(w["status"]),
-                phonemes=w.get("phonemes"),
-                tip=w.get("tip"),
-                start_ms=w.get("start_ms"),
-                end_ms=w.get("end_ms"),
-            )
-            for w in (data.get("word_scores") or [])
-        ]
-
-        return WorkbenchResultResponse(
-            recording_id=recording_id,
-            user_id=data["user_id"],
-            target_sentence=data["target_sentence"],
-            transcript=data.get("transcript") or "",
-            word_scores=word_scores,
-            time_alignments=data.get("time_alignments") or [],
-            overall_score=data.get("overall_score") or 0.0,
-            status=data.get("status") or "processed",
-            created_at=data["created_at"],
-        )
+        return _build_response_payload(data)
 
     except Exception as e:
         logger.error(

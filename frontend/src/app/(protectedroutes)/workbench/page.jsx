@@ -56,6 +56,7 @@ export default function WorkbenchPage() {
   const [recordingBlob, setRecordingBlob] = useState(null);
   const [recordingDurationMs, setRecordingDurationMs] = useState(0);
   const [submitError, setSubmitError] = useState("");
+  const [submitPhase, setSubmitPhase] = useState("idle");
   const [countdown, setCountdown] = useState(3);
   const [counting, setCounting] = useState(false);
   const mediaRef = useRef(null);
@@ -111,6 +112,7 @@ export default function WorkbenchPage() {
 
     try {
       setSubmitError("");
+      setSubmitPhase("uploading");
 
       const filePath = `${user.id}/workbench/${crypto.randomUUID()}.webm`;
       const upload = await supabase.storage
@@ -131,17 +133,27 @@ export default function WorkbenchPage() {
       }
 
       const selectedTask = tasks.find((t) => t.id === selected);
+      setSubmitPhase("analyzing");
       const result = await analyzeRecording({
         target_sentence: selectedTask?.sentence,
         audio_url: signed.data.signedUrl,
+        audio_path: filePath,
         duration_ms: Math.max(1, Math.round(recordingDurationMs)),
       });
 
-      router.push("/workbench/session");
+      setSubmitPhase("ready");
+      router.push(`/workbench/${result.recording_id}`);
     } catch (error) {
+      setSubmitPhase("error");
       setSubmitError(error.message || "Failed to analyze recording");
     }
   };
+
+  const isSubmitting =
+    submitPhase === "uploading" ||
+    submitPhase === "analyzing" ||
+    isAnalyzing;
+  const isUploading = submitPhase === "uploading";
 
   return (
     <div className="flex flex-col min-h-screen bg-slate-50">
@@ -198,6 +210,10 @@ export default function WorkbenchPage() {
                   onClick={() => {
                     setSelected(task.id);
                     setRecorded(false);
+                    setRecordingBlob(null);
+                    setRecordingDurationMs(0);
+                    setSubmitError("");
+                    setSubmitPhase("idle");
                   }}
                   className={`flex items-start gap-3 sm:gap-4 p-4 rounded-xl text-left transition-all w-full relative overflow-hidden group border-2 ${selected === task.id ? "bg-indigo-50/10 border-indigo-600 shadow-[0_4px_20px_0_rgba(79,70,229,0.12)]" : "bg-white border-slate-200/60"}`}
                 >
@@ -216,7 +232,7 @@ export default function WorkbenchPage() {
                       </span>
                     </div>
                     <p className="text-sm sm:text-base font-semibold italic mb-1 text-slate-800 break-words w-full">
-                      "{task.sentence}"
+                      {task.sentence}
                     </p>
                     <p className="text-xs text-slate-500">
                       Focus:{" "}
@@ -258,7 +274,7 @@ export default function WorkbenchPage() {
               <div className="p-5 rounded-xl border border-indigo-50 bg-indigo-50/30 relative overflow-hidden">
                 <Mic className="absolute right-0 bottom-0 w-24 h-24 text-indigo-100 opacity-60 -mr-4 -mb-4 transform rotate-12" />
                 <p className="text-base sm:text-lg font-semibold italic text-center relative z-10 text-indigo-950 break-words w-full">
-                  "{tasks.find((t) => t.id === selected)?.sentence}"
+                  {tasks.find((t) => t.id === selected)?.sentence}
                 </p>
               </div>
 
@@ -280,14 +296,19 @@ export default function WorkbenchPage() {
                 </div>
               ) : null}
 
-              {isAnalyzing ? (
+              {isSubmitting ? (
                 <div className="py-4">
                   <AnalyzingLoader />
+                  {isUploading ? (
+                    <p className="mt-3 text-center text-sm text-slate-500">
+                      Uploading your recording...
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
 
               {/* Controls */}
-              {!counting && !isAnalyzing && (
+              {!counting && !isSubmitting && (
                 <div className="flex flex-col gap-3 mt-1">
                   {!recording && !recorded && (
                     <button
@@ -340,6 +361,10 @@ export default function WorkbenchPage() {
                         <button
                           onClick={() => {
                             setRecorded(false);
+                            setRecordingBlob(null);
+                            setRecordingDurationMs(0);
+                            setSubmitError("");
+                            setSubmitPhase("idle");
                           }}
                           className="flex items-center justify-center gap-2 text-sm font-bold py-3.5 rounded-xl transition-all hover:bg-slate-100 active:scale-[0.98] border border-slate-200 text-slate-600"
                         >

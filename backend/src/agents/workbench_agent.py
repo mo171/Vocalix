@@ -25,6 +25,7 @@ from src.services.asr.workbench_asr import transcribe_with_timestamps_workbench
 from src.services.scoring.acoustic_word_scorer import score_words_acoustic
 from src.services.scoring.backend_selector import (
     get_workbench_asr_provider,
+    is_workbench_acoustic_fallback_enabled,
     is_workbench_strict_acoustic,
 )
 from src.services.scoring.asr_reliability import assess_asr_reliability, should_retry_after_scoring
@@ -77,8 +78,8 @@ def _is_system_dependency_error(exc: Exception) -> bool:
         "[winerror 2]",
         "cannot find the file specified",
         "no such file or directory",
-        "ffmpeg",
-        "torchaudio is required",
+        "wav2vec dependencies missing",
+        "pytorch is required for acoustic scoring",
         "pip install av",
     )
     return any(p in text for p in patterns)
@@ -224,6 +225,7 @@ async def node_score_words(state: WorkbenchState) -> WorkbenchState:
 
     stage_start = time.perf_counter()
     strict_acoustic = is_workbench_strict_acoustic()
+    allow_heuristic_fallback = is_workbench_acoustic_fallback_enabled()
 
     try:
         alignments = state.get("alignments", [])
@@ -264,13 +266,14 @@ async def node_score_words(state: WorkbenchState) -> WorkbenchState:
                 )
                 fallback_used = False
             except Exception as exc:
-                if _is_system_dependency_error(exc):
+                if allow_heuristic_fallback and _is_system_dependency_error(exc):
                     logger.warning(
-                        "System dependency missing for acoustic scoring; using pip-only fallback scorer",
+                        "System dependency missing for acoustic scoring; using heuristic fallback",
                         extra={
                             "error": str(exc),
                             "recording_id": state["recording_id"],
                             "strict_acoustic": strict_acoustic,
+                            "allow_heuristic_fallback": allow_heuristic_fallback,
                             "fallback_used": True,
                             "failure_stage": "score_words",
                         },
@@ -340,6 +343,7 @@ async def node_score_words(state: WorkbenchState) -> WorkbenchState:
                 "word_count": len(scored),
                 "mispronounced_count": mispronounced_count,
                 "strict_acoustic": strict_acoustic,
+                "allow_heuristic_fallback": allow_heuristic_fallback,
                 "fallback_used": fallback_used,
                 "alignment_source": "word_timestamps",
                 "stage": "score_words",
@@ -368,6 +372,7 @@ async def node_score_words(state: WorkbenchState) -> WorkbenchState:
                 "error": str(exc),
                 "recording_id": state["recording_id"],
                 "strict_acoustic": strict_acoustic,
+                "allow_heuristic_fallback": allow_heuristic_fallback,
                 "fallback_used": False,
                 "failure_stage": "score_words",
             },
@@ -673,6 +678,7 @@ async def run_workbench_pipeline(
             "recording_id": recording_id,
             "asr_provider": get_workbench_asr_provider(),
             "strict_acoustic": is_workbench_strict_acoustic(),
+            "allow_heuristic_fallback": is_workbench_acoustic_fallback_enabled(),
         },
     )
 

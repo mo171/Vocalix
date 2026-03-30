@@ -17,10 +17,13 @@ from src.lib.logger import get_logger
 from src.routes import vapi_llm
 from src.services.scoring.backend_selector import (
     get_workbench_asr_provider,
+    is_workbench_acoustic_fallback_enabled,
     is_workbench_strict_acoustic,
     get_pronunciation_backend,
     is_legacy_acoustic_enabled,
+    should_preload_workbench_acoustic_model,
 )
+from src.services.scoring.acoustic_word_scorer import get_acoustic_model_name, warmup_acoustic_backend
 
 logger = get_logger(__name__)
 
@@ -32,6 +35,17 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env.local")
 async def lifespan(app: FastAPI):
     logger.info("Starting Vocalyx backend")
     init_supabase()
+    if is_workbench_strict_acoustic() and should_preload_workbench_acoustic_model():
+        warmup = warmup_acoustic_backend()
+        logger.info(
+            "Workbench acoustic backend warmup",
+            extra={
+                "ready": warmup.get("ready"),
+                "acoustic_model": warmup.get("acoustic_model"),
+                "load_ms": warmup.get("load_ms"),
+                "error": warmup.get("error"),
+            },
+        )
     logger.info("All connections established")
     yield
     logger.info("Vocalyx backend shut down cleanly")
@@ -83,4 +97,7 @@ async def ping():
         "legacy_acoustic_enabled": is_legacy_acoustic_enabled(),
         "workbench_asr_provider": get_workbench_asr_provider(),
         "workbench_strict_acoustic": is_workbench_strict_acoustic(),
+        "workbench_acoustic_model": get_acoustic_model_name(),
+        "workbench_acoustic_allow_heuristic_fallback": is_workbench_acoustic_fallback_enabled(),
+        "workbench_preload_acoustic_model": should_preload_workbench_acoustic_model(),
     }

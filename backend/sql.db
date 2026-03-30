@@ -300,6 +300,55 @@ CREATE TABLE workbench_recordings (
 CREATE INDEX idx_workbench_user ON workbench_recordings(user_id);
 
 -- ================================
+-- IELTS LISTENING PRACTICE
+-- Practice-only generated exercises and attempts
+-- ================================
+CREATE TABLE ielts_listening_exercises (
+  id                  TEXT PRIMARY KEY,
+  user_id             TEXT REFERENCES users(id) ON DELETE CASCADE,
+  title               TEXT NOT NULL,
+  topic               TEXT NOT NULL,
+  difficulty          TEXT NOT NULL,
+  accent              TEXT NOT NULL,
+  speed               TEXT NOT NULL,
+  vocabulary_level    TEXT NOT NULL,
+  duration_target_sec INT NOT NULL,
+  setting             TEXT NOT NULL,
+  speakers            JSONB DEFAULT '[]',
+  script              JSONB DEFAULT '[]',
+  key_facts           JSONB DEFAULT '[]',
+  questions           JSONB DEFAULT '[]',
+  generated_by        TEXT DEFAULT 'llm',
+  audio_path          TEXT,
+  audio_play_count    INT DEFAULT 0 CHECK (audio_play_count >= 0),
+  audio_play_limit    INT DEFAULT 0 CHECK (audio_play_limit >= 0),
+  created_at          TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_ielts_listening_exercises_user ON ielts_listening_exercises(user_id, created_at);
+
+-- Backward-compatible columns for existing databases created before audio playback support.
+ALTER TABLE ielts_listening_exercises ADD COLUMN IF NOT EXISTS audio_path TEXT;
+ALTER TABLE ielts_listening_exercises ADD COLUMN IF NOT EXISTS audio_play_count INT DEFAULT 0 CHECK (audio_play_count >= 0);
+ALTER TABLE ielts_listening_exercises ADD COLUMN IF NOT EXISTS audio_play_limit INT DEFAULT 0 CHECK (audio_play_limit >= 0);
+
+CREATE TABLE ielts_listening_attempts (
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id             TEXT REFERENCES users(id) ON DELETE CASCADE,
+  exercise_id         TEXT REFERENCES ielts_listening_exercises(id) ON DELETE CASCADE,
+  answers             JSONB DEFAULT '[]',
+  results             JSONB DEFAULT '[]',
+  score_percent       NUMERIC CHECK (score_percent BETWEEN 0 AND 100),
+  correct_answers     INT NOT NULL,
+  total_questions     INT NOT NULL,
+  feedback_summary    TEXT,
+  completed_at        TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_ielts_listening_attempts_user ON ielts_listening_attempts(user_id, completed_at);
+CREATE INDEX idx_ielts_listening_attempts_exercise ON ielts_listening_attempts(exercise_id);
+
+-- ================================
 -- SESSION REPORTS
 -- Generated post-session by Inngest pipeline
 -- ================================
@@ -515,6 +564,8 @@ ALTER TABLE session_turns          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE turn_scores            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE turn_corrections       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE workbench_recordings   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ielts_listening_exercises ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ielts_listening_attempts  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE session_reports        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE daily_tasks            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chat_sessions          ENABLE ROW LEVEL SECURITY;
@@ -535,6 +586,10 @@ CREATE POLICY onboarding_self ON onboarding_responses
 CREATE POLICY sessions_self ON sessions
   USING (user_id = auth.uid()::TEXT);
 CREATE POLICY workbench_self ON workbench_recordings
+  USING (user_id = auth.uid()::TEXT);
+CREATE POLICY ielts_listening_exercises_self ON ielts_listening_exercises
+  USING (user_id = auth.uid()::TEXT);
+CREATE POLICY ielts_listening_attempts_self ON ielts_listening_attempts
   USING (user_id = auth.uid()::TEXT);
 CREATE POLICY reports_self ON session_reports
   USING (user_id = auth.uid()::TEXT);

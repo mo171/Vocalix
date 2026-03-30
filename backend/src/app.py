@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 from src.routes import (
     auth, onboarding, sessions, turns, workbench,
-    reports, tasks, dashboard, vapi_webhook, profile,
+    reports, tasks, dashboard, vapi_webhook, profile, ielts,
     # payments,
 )
 from src.lib.supabase import init_supabase
@@ -66,6 +66,7 @@ app.include_router(workbench.router,    prefix="/workbench",  tags=["Workbench"]
 app.include_router(reports.router,      prefix="/reports",    tags=["Reports"])
 app.include_router(tasks.router,        prefix="/tasks",      tags=["Tasks"])
 app.include_router(dashboard.router,    prefix="/dashboard",  tags=["Dashboard"])
+app.include_router(ielts.router,        prefix="/ielts",      tags=["IELTS"])
 # app.include_router(payments.router,     prefix="/payments",   tags=["Payments"])
 app.include_router(vapi_webhook.router, prefix="/vapi",       tags=["VAPI"])
 app.include_router(profile.router,      prefix="/profile",    tags=["Profile"])

@@ -142,17 +142,15 @@ function LevelTab({ level, active, color, onClick }) {
     )
 }
 
-function LessonRow({ lesson, sectionUnlocked }) {
+function LessonRow({ lesson, isLocked }) {
     const config = SKILL_CONFIG[lesson.type] || SKILL_CONFIG.speaking
     const { Icon } = config
 
     const content = (
         <div
-            className={`group flex items-center gap-3 rounded-xl px-3.5 py-3 transition-all duration-150 ${!sectionUnlocked
-                    ? 'opacity-45 cursor-not-allowed'
-                    : lesson.completed
-                        ? 'bg-emerald-50 border border-emerald-100'
-                        : 'hover:bg-surface-low cursor-pointer border border-transparent hover:border-border'
+            className={`group flex items-center gap-3 rounded-xl px-3.5 py-3 transition-all duration-150 ${isLocked
+                ? 'opacity-45 cursor-not-allowed'
+                : 'hover:bg-surface-low cursor-pointer border border-transparent hover:border-border'
                 }`}
         >
             <div
@@ -163,7 +161,7 @@ function LessonRow({ lesson, sectionUnlocked }) {
             </div>
 
             <div className="min-w-0 flex-1">
-                <p className={`text-sm font-semibold truncate leading-tight ${lesson.completed ? 'text-emerald-700' : 'text-on-surface'}`}>
+                <p className="text-sm font-semibold truncate leading-tight text-on-surface">
                     {lesson.title}
                 </p>
                 <p className="text-xs text-on-surface-variant mt-0.5">
@@ -180,7 +178,7 @@ function LessonRow({ lesson, sectionUnlocked }) {
                     <div className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500">
                         <CheckIcon className="h-3 w-3 text-white" />
                     </div>
-                ) : !sectionUnlocked ? (
+                ) : isLocked ? (
                     <div className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-highest">
                         <LockIcon className="h-3 w-3 text-on-surface-variant" />
                     </div>
@@ -193,7 +191,7 @@ function LessonRow({ lesson, sectionUnlocked }) {
         </div>
     )
 
-    if (sectionUnlocked) {
+    if (!isLocked) {
         return <Link href={`/lms/${lesson.id}`} className="block">{content}</Link>
     }
 
@@ -208,8 +206,8 @@ function SectionCard({ section, index, isOpen, onToggle, accentColor }) {
     return (
         <div
             className={`flex flex-col rounded-2xl border transition-all duration-200 overflow-hidden ${isLocked
-                    ? 'border-border bg-white/50 opacity-60'
-                    : 'border-border bg-white shadow-sm hover:shadow-md hover:-translate-y-px'
+                ? 'border-border bg-white/50 opacity-60'
+                : 'border-border bg-white shadow-sm hover:shadow-md hover:-translate-y-px'
                 }`}
             style={{ transition: 'box-shadow 0.2s ease, transform 0.15s ease, opacity 0.2s' }}
         >
@@ -277,9 +275,12 @@ function SectionCard({ section, index, isOpen, onToggle, accentColor }) {
             {/* Lesson list */}
             {isOpen && !isLocked && (
                 <div className="border-t border-border px-4 pb-4 pt-2 space-y-1">
-                    {section.lessons.map((lesson) => (
-                        <LessonRow key={lesson.id} lesson={lesson} sectionUnlocked={section.unlocked} />
-                    ))}
+                    {section.lessons.map((lesson, idx) => {
+                        const isLessonLocked = !section.unlocked || section.lessons.slice(0, idx).some(l => !l.completed);
+                        return (
+                            <LessonRow key={lesson.id} lesson={lesson} isLocked={isLessonLocked} />
+                        )
+                    })}
                 </div>
             )}
         </div>
@@ -402,16 +403,20 @@ export default function LmsPage() {
 
                 {/* ── Section grid — 2 columns on desktop ── */}
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 animate-in fade-in slide-in-from-bottom-2 duration-400">
-                    {currentPlan?.sections.map((section, index) => (
-                        <SectionCard
-                            key={section.id}
-                            section={section}
-                            index={index}
-                            isOpen={!!openSections[section.id]}
-                            onToggle={() => toggleSection(section.id)}
-                            accentColor={accentColor}
-                        />
-                    ))}
+                    {currentPlan?.sections.map((section, index) => {
+                        const isSectionLocked = !section.unlocked || currentPlan.sections.slice(0, index).some(s => s.lessons.some(l => !l.completed));
+                        const sectionWithLock = { ...section, unlocked: !isSectionLocked };
+                        return (
+                            <SectionCard
+                                key={sectionWithLock.id}
+                                section={sectionWithLock}
+                                index={index}
+                                isOpen={!!openSections[sectionWithLock.id]}
+                                onToggle={() => toggleSection(sectionWithLock.id)}
+                                accentColor={accentColor}
+                            />
+                        )
+                    })}
                 </div>
 
                 {/* ── Bottom CTA ── */}

@@ -98,4 +98,28 @@ def get_ielts_audio_url(path: str, expires_in: int = 300) -> str:
         path=path,
         expires_in=expires_in,
     )
-    return signed["signedURL"]
+    return signed.get("signedURL") or signed.get("signedUrl")
+
+
+def create_audio_signed_url(path: str, expires_in: int = 3600) -> str | None:
+    """
+    Create a signed URL for a previously uploaded audio file.
+
+    Returns None when the path is blank or signing fails.
+    """
+    if not path:
+        return None
+
+    client = get_service_client()
+    try:
+        signed = client.storage.from_(AUDIO_BUCKET).create_signed_url(
+            path=path,
+            expires_in=expires_in,
+        )
+        return signed.get("signedURL") or signed.get("signedUrl")
+    except Exception as exc:
+        logger.warning(
+            "Audio signing failed",
+            extra={"path": path, "error": str(exc)},
+        )
+        return None

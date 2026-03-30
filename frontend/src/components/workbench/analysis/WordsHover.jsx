@@ -2,10 +2,17 @@
 
 import CorrectAudio from "./CorrectAudio";
 
-export default function WordsHover({ word, score, feedback, onPlayCorrect }) {
+export default function WordsHover({
+  word,
+  score,
+  feedback,
+  status = "incorrect",
+  onPlayCorrect,
+}) {
+  const label = status === "partial" ? "Needs work" : "Incorrect";
+
   return (
     <div className="absolute z-50 bottom-[calc(100%+12px)] left-1/2 -translate-x-1/2 w-[280px] bg-[#0f172a] rounded-2xl p-5 shadow-2xl animate-in fade-in zoom-in-95 duration-200">
-      {/* Downward triangle pointer */}
       <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-[#0f172a] rotate-45 transform" />
 
       <div className="flex justify-between items-start mb-4 relative z-10">
@@ -19,7 +26,7 @@ export default function WordsHover({ word, score, feedback, onPlayCorrect }) {
         </div>
         <div className="bg-[#501c2d] border border-[#9d174d] px-2.5 py-1 rounded-full">
           <span className="text-[#fca5a5] text-[10px] font-bold">
-            Incorrect
+            {label}
           </span>
         </div>
       </div>

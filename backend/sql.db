@@ -275,6 +275,7 @@ CREATE TABLE workbench_recordings (
 
   -- Audio
   audio_url       TEXT,
+  audio_path      TEXT,
   duration_ms     INT,
 
   -- Transcript

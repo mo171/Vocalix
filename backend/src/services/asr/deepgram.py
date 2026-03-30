@@ -1,4 +1,7 @@
+import json
 import os
+from typing import Any
+
 from deepgram import DeepgramClient, PrerecordedOptions, LiveOptions
 from src.lib.logger import get_logger
 
@@ -10,9 +13,50 @@ _client: DeepgramClient | None = None
 def get_deepgram_client() -> DeepgramClient:
     global _client
     if _client is None:
-        _client = DeepgramClient(api_key=os.environ["DEEPGRAM_API_KEY"])
+        api_key = os.environ.get("DEEPGRAM_API_KEY")
+        if not api_key:
+            raise RuntimeError("DEEPGRAM_API_KEY is not set")
+        _client = DeepgramClient(api_key=api_key)
         logger.info("Deepgram client initialised")
     return _client
+
+
+def _response_to_dict(response: Any) -> dict:
+    if isinstance(response, dict):
+        return response
+    if hasattr(response, "to_dict"):
+        return response.to_dict()
+    if hasattr(response, "model_dump"):
+        return response.model_dump()
+    if hasattr(response, "json"):
+        raw = response.json()
+        return json.loads(raw) if isinstance(raw, str) else raw
+    if hasattr(response, "__dict__"):
+        return response.__dict__
+    raise TypeError(f"Unsupported Deepgram response type: {type(response)!r}")
+
+
+def _extract_alternative(payload: dict) -> dict:
+    try:
+        return payload["results"]["channels"][0]["alternatives"][0]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise RuntimeError("Deepgram response missing transcript alternative") from exc
+
+
+def _extract_words(alternative: dict) -> list[dict]:
+    words = []
+    for word in alternative.get("words") or []:
+        try:
+            words.append({
+                "word": str(word.get("word", "")).strip(),
+                "start": float(word.get("start", 0.0)),
+                "end": float(word.get("end", 0.0)),
+                "confidence": word.get("confidence"),
+                "punctuated_word": word.get("punctuated_word"),
+            })
+        except (TypeError, ValueError):
+            continue
+    return [word for word in words if word["word"]]
 
 
 async def transcribe_url(audio_url: str) -> dict:
@@ -39,19 +83,41 @@ async def transcribe_url(audio_url: str) -> dict:
         {"url": audio_url},
         options,
     )
+    payload = _response_to_dict(response)
+    alternative = _extract_alternative(payload)
 
-    transcript = (
-        response["results"]["channels"][0]
-        ["alternatives"][0]["transcript"]
-    )
+    transcript = (alternative.get("transcript") or "").strip()
 
     logger.info(
         "Deepgram transcription complete",
-        extra={"length": len(transcript)},
+        extra={"length": len(transcript), "audio_url": audio_url},
     )
     return {
         "transcript": transcript,
-        "raw": response,
+        "words": _extract_words(alternative),
+        "raw": payload,
+    }
+
+
+async def transcribe_audio(audio_url: str) -> str:
+    """
+    Compatibility helper for ASR callers that only need text.
+    """
+    result = await transcribe_url(audio_url)
+    return result["transcript"]
+
+
+async def transcribe_with_timestamps(audio_url: str) -> dict:
+    """
+    Compatibility helper matching the old Whisper contract.
+    Returns transcript plus word timestamps.
+    """
+    result = await transcribe_url(audio_url)
+    payload = result["raw"]
+    return {
+        "text": result["transcript"],
+        "segments": payload.get("results", {}).get("utterances", []) or [],
+        "words": result.get("words", []),
     }
 
 

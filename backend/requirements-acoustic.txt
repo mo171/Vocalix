@@ -1,0 +1,7 @@
+# Optional legacy acoustic stack.
+# Install this only if you want Wav2Vec2/MFA comparison mode:
+#   pip install -r requirements.txt -r requirements-acoustic.txt
+
+transformers==4.44.2
+torch==2.4.1
+torchaudio==2.4.1

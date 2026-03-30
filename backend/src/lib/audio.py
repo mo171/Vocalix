@@ -4,6 +4,8 @@ import tempfile
 from pathlib import Path
 
 import httpx
+import numpy as np
+from scipy.io import wavfile
 from src.lib.logger import get_logger
 
 logger = get_logger(__name__)
@@ -48,6 +50,12 @@ async def download_audio_to_wav(
             capture_output=True,
             check=True,
         )
+    except FileNotFoundError:
+        logger.warning(
+            "ffmpeg binary not found; using PyAV fallback converter",
+            extra={"audio_url": audio_url},
+        )
+        _convert_audio_with_pyav(raw_path, wav_path, target_sample_rate)
     except subprocess.CalledProcessError as exc:
         stderr = exc.stderr.decode(errors="ignore")[:300] if exc.stderr else ""
         logger.error(
@@ -68,3 +76,43 @@ async def download_audio_to_wav(
 
     waveform, sample_rate = torchaudio.load(str(wav_path))
     return waveform, sample_rate, tmp_dir
+
+
+def _convert_audio_with_pyav(raw_path: Path, wav_path: Path, target_sample_rate: int) -> None:
+    """
+    Decode and resample browser audio with PyAV only (no system ffmpeg command).
+    """
+    try:
+        import av
+    except Exception as exc:
+        raise RuntimeError(
+            "Audio conversion requires either ffmpeg binary or PyAV (`pip install av`)."
+        ) from exc
+
+    container = av.open(str(raw_path))
+    audio_stream = next((s for s in container.streams if s.type == "audio"), None)
+    if audio_stream is None:
+        raise RuntimeError("No audio stream found in uploaded file")
+
+    resampler = av.audio.resampler.AudioResampler(
+        format="s16",
+        layout="mono",
+        rate=target_sample_rate,
+    )
+
+    chunks: list[np.ndarray] = []
+    for frame in container.decode(audio_stream):
+        converted = resampler.resample(frame)
+        if converted is None:
+            continue
+        frames = converted if isinstance(converted, list) else [converted]
+        for item in frames:
+            arr = item.to_ndarray()
+            if arr.size:
+                chunks.append(arr)
+
+    if not chunks:
+        raise RuntimeError("PyAV conversion produced empty audio")
+
+    pcm = np.concatenate(chunks, axis=1).squeeze().astype(np.int16)
+    wavfile.write(str(wav_path), target_sample_rate, pcm)

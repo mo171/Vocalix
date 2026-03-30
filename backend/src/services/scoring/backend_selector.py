@@ -2,6 +2,7 @@ import os
 
 HEURISTIC_CLOUD_BACKEND = "heuristic_cloud"
 LEGACY_ACOUSTIC_BACKEND = "legacy_acoustic"
+WORKBENCH_SCOPE = "workbench"
 
 
 def get_pronunciation_backend() -> str:
@@ -18,4 +19,14 @@ def is_legacy_acoustic_enabled() -> bool:
 
 def should_use_legacy_acoustic() -> bool:
     return get_pronunciation_backend() == LEGACY_ACOUSTIC_BACKEND and is_legacy_acoustic_enabled()
+
+
+def get_workbench_asr_provider() -> str:
+    provider = (os.environ.get("WORKBENCH_ASR_PROVIDER") or "openai").strip().lower()
+    return provider if provider in {"openai", "deepgram"} else "openai"
+
+
+def is_workbench_strict_acoustic() -> bool:
+    raw = (os.environ.get("WORKBENCH_STRICT_ACOUSTIC") or "true").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
 

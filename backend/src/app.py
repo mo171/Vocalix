@@ -16,6 +16,8 @@ from src.inngest_funtion import post_session_pipeline, xp_award_pipeline
 from src.lib.logger import get_logger
 from src.routes import vapi_llm
 from src.services.scoring.backend_selector import (
+    get_workbench_asr_provider,
+    is_workbench_strict_acoustic,
     get_pronunciation_backend,
     is_legacy_acoustic_enabled,
 )
@@ -79,4 +81,6 @@ async def ping():
         "service": "vocalyx-api",
         "pronunciation_backend": get_pronunciation_backend(),
         "legacy_acoustic_enabled": is_legacy_acoustic_enabled(),
+        "workbench_asr_provider": get_workbench_asr_provider(),
+        "workbench_strict_acoustic": is_workbench_strict_acoustic(),
     }
